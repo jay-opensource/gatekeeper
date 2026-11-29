@@ -264,6 +264,31 @@ describe('P1 Audit Chain, Replay, Kill Switch, and Canary Scanner', () => {
     const replay = await replayAuditRun(runId);
     expect(replay.chainValid).toBe(true);
     expect(replay.signed).toBe(true);
+    expect(replay.hmacVerified).toBe(true);
     await fs.rm(res.auditDir, { recursive: true, force: true });
   }, 30_000);
+
+  it('does not fail integrity when replaying a manifest signed with a different local key (R3-12)', async () => {
+    const tmpBase = await fs.mkdtemp(path.join(os.tmpdir(), 'gk-r312-'));
+    const audit = new AuditTrail('run-other-key', tmpBase);
+    await audit.init();
+    await audit.append('RUN_STARTED', {});
+    await audit.append('RUN_COMPLETED', { status: 'COMPLETE' });
+    await audit.writeReports([], [], [], 'COMPLETE', new Date().toISOString());
+
+    const manifestPath = path.join(tmpBase, 'run-other-key', 'manifest.json');
+    const manifest = JSON.parse(await fs.readFile(manifestPath, 'utf8')) as { hmacSignature?: string };
+    manifest.hmacSignature = '0'.repeat(64); // simulate signature from another machine's .gatekeeper/audit.key
+    await fs.writeFile(manifestPath, JSON.stringify(manifest, null, 2), 'utf8');
+
+    const replay = await replayAuditRun('run-other-key', tmpBase);
+    expect(replay.chainValid).toBe(true);
+    expect(replay.manifestValid).toBe(true);
+    expect(replay.signed).toBe(true);
+    expect(replay.hmacVerified).toBe(false);
+    expect(['signed_with_different_or_unavailable_key', 'signing_key_not_available']).toContain(
+      replay.hmacNote
+    );
+    await fs.rm(tmpBase, { recursive: true, force: true });
+  });
 });

@@ -11,6 +11,8 @@ export interface ReplaySummary {
   chainValid: boolean;
   manifestValid: boolean;
   signed: boolean;
+  hmacVerified: boolean;
+  hmacNote?: string;
   brokenAtSeq?: number;
   reason?: string;
   eventCount: number;
@@ -41,6 +43,8 @@ export async function replayAuditRun(
   const verification = verifyAuditChain(events);
   let manifestValid = true;
   let signed = false;
+  let hmacVerified = false;
+  let hmacNote: string | undefined;
   let manifestReason = verification.reason;
 
   const manifestPath = path.join(runDir, 'manifest.json');
@@ -70,20 +74,42 @@ export async function replayAuditRun(
         manifestReason = manifestReason || 'missing_prompt_envelopes';
       }
     }
-    const hmacKey = await readAuditHmacKey();
-    if (hmacKey) {
+    const explicitEnvKey = process.env.AUDIT_HMAC_KEY;
+    const localKey = explicitEnvKey ? undefined : await readAuditHmacKey();
+    const hmacKey = explicitEnvKey || localKey;
+
+    if (explicitEnvKey) {
       if (!manifest.hmacSignature) {
         manifestValid = false;
         manifestReason = manifestReason || 'missing_manifest_hmac';
       } else {
         const expectedSig = crypto
-          .createHmac('sha256', hmacKey)
+          .createHmac('sha256', explicitEnvKey)
           .update(`${manifest.runId}:${manifest.eventCount}:${manifest.headHash}:${manifest.promptEnvelopesSha256 ?? ''}`)
           .digest('hex');
         if (expectedSig !== manifest.hmacSignature) {
           manifestValid = false;
           manifestReason = manifestReason || 'manifest_hmac_mismatch';
+        } else {
+          hmacVerified = true;
         }
+      }
+    } else if (!manifest.hmacSignature) {
+      hmacVerified = false;
+      hmacNote = 'manifest_unsigned';
+    } else if (!hmacKey) {
+      hmacVerified = false;
+      hmacNote = 'signing_key_not_available';
+    } else {
+      const expectedSig = crypto
+        .createHmac('sha256', hmacKey)
+        .update(`${manifest.runId}:${manifest.eventCount}:${manifest.headHash}:${manifest.promptEnvelopesSha256 ?? ''}`)
+        .digest('hex');
+      if (expectedSig === manifest.hmacSignature) {
+        hmacVerified = true;
+      } else {
+        hmacVerified = false;
+        hmacNote = 'signed_with_different_or_unavailable_key';
       }
     }
   } catch (err) {
@@ -122,6 +148,8 @@ export async function replayAuditRun(
     chainValid: verification.valid && manifestValid,
     manifestValid,
     signed,
+    hmacVerified,
+    ...(hmacNote ? { hmacNote } : {}),
     brokenAtSeq: verification.brokenAtSeq,
     reason: manifestReason,
     eventCount: events.length,
