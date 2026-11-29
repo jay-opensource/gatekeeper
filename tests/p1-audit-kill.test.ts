@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest';
 import { LocalAIService } from '../src/ai/localAiService.js';
 import { replayAuditRun } from '../src/cli/replay.js';
 import { AuditTrail, verifyAuditChain, type AuditEvent } from '../src/evidence/auditLog.js';
+import { createInitialPortalCFixtures } from '../src/portals/fixtures.js';
 import { ApprovalTokenStore } from '../src/security/approvalToken.js';
 import { DispatchGate } from '../src/security/dispatchGate.js';
 import { safeBackendFetch } from '../src/security/egress.js';
@@ -290,5 +291,17 @@ describe('P1 Audit Chain, Replay, Kill Switch, and Canary Scanner', () => {
       replay.hmacNote
     );
     await fs.rm(tmpBase, { recursive: true, force: true });
+  });
+
+  it('ensures cassette-default.json covers every Portal C fixture account', async () => {
+    const cassetteRaw = await fs.readFile(
+      path.join(process.cwd(), 'fixtures', 'cassette-default.json'),
+      'utf8'
+    );
+    const cassette = JSON.parse(cassetteRaw) as Record<string, unknown>;
+    const portalC = createInitialPortalCFixtures();
+    for (const acc of portalC) {
+      expect(cassette).toHaveProperty(`classify:${acc.id}`);
+    }
   });
 });
