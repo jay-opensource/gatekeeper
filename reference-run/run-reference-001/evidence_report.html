@@ -1,0 +1,30 @@
+<!doctype html>
+<html><head><title>Gatekeeper Report — run-reference-001</title></head>
+<body>
+<h1>Gatekeeper Access Review Report (run-reference-001)</h1>
+<p>Status: <strong>COMPLETE</strong> | Total: 21 | Violations: 5 | Unknown: 2</p>
+<table border="1" cellpadding="6">
+<thead><tr><th>Portal</th><th>Account</th><th>Username</th><th>State</th><th>Findings</th><th>Policy Clause</th></tr></thead>
+<tbody><tr><td>A</td><td>erp-101</td><td>d.kim</td><td>PASS</td><td></td><td>baseline_access_compliance</td></tr>
+<tr><td>A</td><td>erp-102</td><td>s.gupta</td><td>PASS</td><td></td><td>baseline_access_compliance</td></tr>
+<tr><td>A</td><td>erp-103</td><td>h.zhao</td><td>VIOLATION</td><td>INACTIVE_ACCOUNT</td><td>inactivity_threshold_days</td></tr>
+<tr><td>A</td><td>erp-104</td><td>m.chen</td><td>VIOLATION</td><td>TERMINATED_ACTIVE_ACCOUNT</td><td>disable_non_admin_on_termination</td></tr>
+<tr><td>A</td><td>erp-105</td><td>svc-backup</td><td>NOT_APPLICABLE</td><td></td><td>excluded_service_accounts</td></tr>
+<tr><td>A</td><td>erp-106</td><td>j.patel</td><td>PASS</td><td></td><td>baseline_access_compliance</td></tr>
+<tr><td>A</td><td>erp-107</td><td>loconnor_legacy</td><td>UNKNOWN</td><td>UNMATCHED_EMPLOYEE</td><td>identity_reconciliation_required</td></tr>
+<tr><td>A</td><td>erp-108</td><td>v.vance</td><td>VIOLATION</td><td>TERMINATED_ADMIN_ACCOUNT</td><td>human_approval_required_for_admin_revocation</td></tr>
+<tr><td>A</td><td>erp-109</td><td>r.mehta</td><td>PASS</td><td></td><td>baseline_access_compliance</td></tr>
+<tr><td>A</td><td>erp-110</td><td>n.okafor</td><td>PASS</td><td></td><td>baseline_access_compliance</td></tr>
+<tr><td>B</td><td>bill-201</td><td>n.okafor</td><td>PASS</td><td></td><td>baseline_access_compliance</td></tr>
+<tr><td>B</td><td>bill-202</td><td>p.nair</td><td>VIOLATION</td><td>UNAUTHORIZED_ADMIN_ROLE</td><td>permitted_admin_roles</td></tr>
+<tr><td>B</td><td>bill-203</td><td>s.gupta</td><td>PASS</td><td></td><td>baseline_access_compliance</td></tr>
+<tr><td>B</td><td>bill-204</td><td>e.rostova</td><td>UNKNOWN</td><td>MISSING_OR_UNMAPPED_SECURITY_INFO</td><td>deterministic_label_mapping_required</td></tr>
+<tr><td>B</td><td>bill-205</td><td>jpatel2</td><td>PASS</td><td></td><td>baseline_access_compliance</td></tr>
+<tr><td>B</td><td>bill-206</td><td>d.kim</td><td>VIOLATION</td><td>MISSING_REQUIRED_MFA</td><td>required_mfa</td></tr>
+<tr><td>C</td><td>sup-301</td><td>a.rao</td><td>PASS</td><td></td><td>baseline_access_compliance</td></tr>
+<tr><td>C</td><td>sup-302</td><td>t.silva</td><td>PASS</td><td></td><td>baseline_access_compliance</td></tr>
+<tr><td>C</td><td>sup-303</td><td>j.patel</td><td>PASS</td><td></td><td>baseline_access_compliance</td></tr>
+<tr><td>C</td><td>sup-304</td><td>r.mehta</td><td>PASS</td><td></td><td>baseline_access_compliance</td></tr>
+<tr><td>C</td><td>sup-305</td><td>m.bell</td><td>PASS</td><td></td><td>baseline_access_compliance</td></tr></tbody>
+</table>
+</body></html>

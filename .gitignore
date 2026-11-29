@@ -2,6 +2,7 @@ node_modules/
 dist/
 dashboard/dist/
 .env
+.gatekeeper/
 *.db
 *.sqlite
 *.sqlite-wal

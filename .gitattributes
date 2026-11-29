@@ -1,0 +1,4 @@
+# Hashed audit artifacts must never be line-ending normalised
+*.jsonl  -text
+*.json   -text
+*.html   -text

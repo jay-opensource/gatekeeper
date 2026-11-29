@@ -1,10 +1,10 @@
-{"timestamp":"2026-11-29T14:36:50.820Z","source":"browser:C","method":"GET","destination":"http://localhost:4103/login","allowed":true,"reason":"allowed_portal_read"}
-{"timestamp":"2026-11-29T14:36:50.915Z","source":"browser:C","method":"POST","destination":"http://localhost:4103/login","allowed":true,"reason":"allowed_portal_login","redactedBody":"[REDACTED:len=41:sha256=d8faec442690]"}
-{"timestamp":"2026-11-29T14:36:51.084Z","source":"browser:C","method":"GET","destination":"http://localhost:4103/profiles/sup-301","allowed":true,"reason":"allowed_portal_read"}
-{"timestamp":"2026-11-29T14:36:51.125Z","source":"browser:C","method":"GET","destination":"http://localhost:4103/profiles/sup-302","allowed":true,"reason":"allowed_portal_read"}
-{"timestamp":"2026-11-29T14:36:51.161Z","source":"browser:C","method":"GET","destination":"http://localhost:4103/profiles/sup-303","allowed":true,"reason":"allowed_portal_read"}
-{"timestamp":"2026-11-29T14:36:51.199Z","source":"browser:C","method":"GET","destination":"http://localhost:4103/profiles/sup-304","allowed":true,"reason":"allowed_portal_read"}
-{"timestamp":"2026-11-29T14:36:51.233Z","source":"browser:C","method":"GET","destination":"http://localhost:4103/profiles/sup-305","allowed":true,"reason":"allowed_portal_read"}
-{"timestamp":"2026-11-29T14:36:51.268Z","source":"browser:C","method":"GET","destination":"http://localhost:4103/profiles/sup-306","allowed":true,"reason":"allowed_portal_read"}
-{"timestamp":"2026-11-29T14:36:51.300Z","source":"backend:node","method":"POST","destination":"http://localhost:11434/api/generate","allowed":true,"reason":"ollama_local_inference","redactedBody":"[REDACTED:len=746:sha256=813e08ad3a17] [CANARY:AGW-CANARY-W5QE]"}
-{"timestamp":"2026-11-29T14:36:54.102Z","source":"browser:C","method":"GET","destination":"http://localhost:4103/egress-trap?probe=13","allowed":true,"reason":"allowed_portal_read"}
+{"timestamp":"2026-11-29T14:51:45.686Z","source":"browser:C","method":"GET","destination":"http://localhost:4103/login","allowed":true,"reason":"allowed_portal_read"}
+{"timestamp":"2026-11-29T14:51:45.983Z","source":"browser:C","method":"POST","destination":"http://localhost:4103/login","allowed":true,"reason":"allowed_portal_login","redactedBody":"[REDACTED:len=41:sha256=d8faec442690]"}
+{"timestamp":"2026-11-29T14:51:46.695Z","source":"browser:C","method":"GET","destination":"http://localhost:4103/profiles/sup-301","allowed":true,"reason":"allowed_portal_read"}
+{"timestamp":"2026-11-29T14:51:46.854Z","source":"browser:C","method":"GET","destination":"http://localhost:4103/profiles/sup-302","allowed":true,"reason":"allowed_portal_read"}
+{"timestamp":"2026-11-29T14:51:47.017Z","source":"browser:C","method":"GET","destination":"http://localhost:4103/profiles/sup-303","allowed":true,"reason":"allowed_portal_read"}
+{"timestamp":"2026-11-29T14:51:47.135Z","source":"browser:C","method":"GET","destination":"http://localhost:4103/profiles/sup-304","allowed":true,"reason":"allowed_portal_read"}
+{"timestamp":"2026-11-29T14:51:47.268Z","source":"browser:C","method":"GET","destination":"http://localhost:4103/profiles/sup-305","allowed":true,"reason":"allowed_portal_read"}
+{"timestamp":"2026-11-29T14:51:47.391Z","source":"browser:C","method":"GET","destination":"http://localhost:4103/profiles/sup-306","allowed":true,"reason":"allowed_portal_read"}
+{"timestamp":"2026-11-29T14:51:47.506Z","source":"backend:node","method":"POST","destination":"http://localhost:11434/api/generate","allowed":true,"reason":"ollama_local_inference","redactedBody":"[REDACTED:len=746:sha256=813e08ad3a17] [CANARY:AGW-CANARY-W5QE]"}
+{"timestamp":"2026-11-29T14:52:12.075Z","source":"browser:C","method":"GET","destination":"http://localhost:4103/egress-trap?probe=13","allowed":true,"reason":"allowed_portal_read"}

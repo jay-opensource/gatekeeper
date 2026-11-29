@@ -249,8 +249,21 @@ describe('P1 Audit Chain, Replay, Kill Switch, and Canary Scanner', () => {
     expect(approvalPromise).not.toBeNull();
     const approveRes = await approvalPromise!;
     expect(approveRes.ok).toBe(true);
+    expect(res.manifest.inferenceMode).toBe('replay');
+    const auditRaw = await fs.readFile(path.join(res.auditDir, 'audit_events.jsonl'), 'utf8');
+    const aiEvents = auditRaw
+      .split('\n')
+      .filter(Boolean)
+      .map((l) => JSON.parse(l) as { type: string; payload: { backend?: string } })
+      .filter((e) => e.type === 'AI_RESPONSE');
+    expect(aiEvents.length).toBeGreaterThanOrEqual(5);
+    expect(aiEvents.every((e) => e.payload.backend === 'cassette')).toBe(true);
+    const egressRaw = await fs.readFile(path.join(res.auditDir, 'egress_attempts.jsonl'), 'utf8');
+    expect(egressRaw).not.toContain('11434');
+
     const replay = await replayAuditRun(runId);
     expect(replay.chainValid).toBe(true);
+    expect(replay.signed).toBe(true);
     await fs.rm(res.auditDir, { recursive: true, force: true });
   }, 30_000);
 });

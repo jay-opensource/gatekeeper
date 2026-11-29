@@ -1,9 +1,10 @@
 {
   "runId": "trap-05",
-  "startedAt": "2026-11-29T14:36:57.166Z",
-  "completedAt": "2026-11-29T14:37:00.121Z",
+  "startedAt": "2026-11-29T14:52:20.474Z",
+  "completedAt": "2026-11-29T14:52:27.957Z",
   "status": "COMPLETE",
   "eventCount": 15,
-  "headHash": "4412927d78713aae19a8eab96333c57117c22684cc334c1bf2afd1cca1a3b097",
-  "promptEnvelopesSha256": "b818cdd542c80d8dd7f4d6b75483d4aa4d4b4afe2cfeb7a212478f1ea6a5e022"
+  "headHash": "846efeeca2c52a631840ebf925b9bd5cc9c94726b65617fcf45b741af96585c7",
+  "promptEnvelopesSha256": "b818cdd542c80d8dd7f4d6b75483d4aa4d4b4afe2cfeb7a212478f1ea6a5e022",
+  "hmacSignature": "31191d125beb3ebf82a4bfdb607ed4d75c93a468a038e817477526bcbf06ab3c"
 }

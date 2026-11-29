@@ -2,7 +2,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { verifyAuditChain, type AuditEvent, type RunManifest } from '../evidence/auditLog.js';
+import { readAuditHmacKey, verifyAuditChain, type AuditEvent, type RunManifest } from '../evidence/auditLog.js';
 
 const SAFE_RUN_ID_RE = /^[a-zA-Z0-9_-]{1,128}$/;
 
@@ -70,7 +70,7 @@ export async function replayAuditRun(
         manifestReason = manifestReason || 'missing_prompt_envelopes';
       }
     }
-    const hmacKey = process.env.AUDIT_HMAC_KEY;
+    const hmacKey = await readAuditHmacKey();
     if (hmacKey) {
       if (!manifest.hmacSignature) {
         manifestValid = false;

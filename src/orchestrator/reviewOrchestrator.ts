@@ -377,6 +377,8 @@ export async function runAutonomousReview(
           .digest('hex');
         await audit.append('AI_RESPONSE', {
           accountId: f.accountId,
+          backend: aiRes.backend,
+          ...(aiRes.cassetteKey ? { cassetteKey: aiRes.cassetteKey } : {}),
           envelopeSha256,
           responseSha256,
           rawText: aiRes.rawText,
@@ -497,7 +499,8 @@ export async function runAutonomousReview(
       firewallDecisions,
       dispatchGate.snapshot(),
       finalStatus,
-      startedAt
+      startedAt,
+      { inferenceMode: options.cassetteMode ?? 'live' }
     );
     emit('completed', { manifest, totalTokens });
     return { runId, manifest, findings, firewallDecisions, auditDir: audit.directory };
