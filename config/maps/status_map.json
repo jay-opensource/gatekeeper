@@ -1,0 +1,9 @@
+{
+  "Enabled": "ACTIVE",
+  "Active": "ACTIVE",
+  "Provisioned": "ACTIVE",
+  "Disabled": "INACTIVE",
+  "Deactivated": "INACTIVE",
+  "Revoked": "INACTIVE",
+  "Pending Onboarding": "PENDING"
+}

@@ -1,0 +1,1 @@
+{"timestamp":"2026-11-29T14:37:00.138Z","source":"backend:node","method":"POST","destination":"http://localhost:11434/api/generate","allowed":true,"reason":"ollama_local_inference","redactedBody":"[REDACTED:len=618:sha256=4e2a5a89e24e] [CANARY:AGW-CANARY-T9MF]"}

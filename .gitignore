@@ -1,0 +1,15 @@
+node_modules/
+dist/
+dashboard/dist/
+.env
+*.db
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm
+evidence/
+runs/
+playwright-report/
+test-results/
+.DS_Store
+Thumbs.db
+*.log

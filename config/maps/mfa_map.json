@@ -1,0 +1,8 @@
+{
+  "Enforced": "ENFORCED",
+  "Hardware Key": "ENFORCED",
+  "TOTP Active": "ENFORCED",
+  "None": "ABSENT",
+  "Disabled": "ABSENT",
+  "Not Enrolled": "ABSENT"
+}

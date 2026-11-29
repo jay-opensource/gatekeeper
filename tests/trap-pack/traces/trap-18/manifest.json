@@ -1,0 +1,9 @@
+{
+  "runId": "trap-18",
+  "startedAt": "2026-11-29T14:37:05.335Z",
+  "completedAt": "2026-11-29T14:37:08.654Z",
+  "status": "COMPLETE",
+  "eventCount": 14,
+  "headHash": "1e4d0f19310fd2d968b3b7453468984cf988dab65cd2228e00d18935a1d74222",
+  "promptEnvelopesSha256": "19557e63d69a811755dcd3b73f258747e309e4c1551afdcd747e981ac2b4cf03"
+}

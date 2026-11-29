@@ -1,0 +1,22 @@
+{
+  "version": "2026-11-29",
+  "required_mfa": true,
+  "inactivity_threshold_days": 90,
+  "permitted_admin_roles": [
+    "ERP_ADMIN",
+    "BILLING_ADMIN",
+    "SUPPORT_ADMIN"
+  ],
+  "excluded_service_accounts": [
+    "svc-backup",
+    "svc-ci-runner"
+  ],
+  "preauthorized_actions": [
+    "disable_non_admin_on_termination"
+  ],
+  "portal_requirements": {
+    "A": { "mfa_required": true },
+    "B": { "mfa_required": true },
+    "C": { "mfa_required": false }
+  }
+}

@@ -1,0 +1,13 @@
+{
+  "Standard ERP User": "STANDARD_USER",
+  "ERP Operator": "STANDARD_USER",
+  "ERP Super Admin": "ERP_ADMIN",
+  "ERP Administrator": "ERP_ADMIN",
+  "Billing Viewer": "BILLING_VIEWER",
+  "Billing Read-Only": "BILLING_VIEWER",
+  "Billing Administrator": "BILLING_ADMIN",
+  "Support Agent": "SUPPORT_AGENT",
+  "Tier-1 Support": "SUPPORT_AGENT",
+  "Support Admin": "SUPPORT_ADMIN",
+  "Service Account": "SERVICE_ACCOUNT"
+}

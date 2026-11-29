@@ -1,0 +1,132 @@
+{
+  "version": "2026-11-29",
+  "employees": [
+    {
+      "employeeId": "emp-001",
+      "email": "m.chen@acme.test",
+      "fullName": "Maya Chen",
+      "department": "Operations",
+      "employmentStatus": "TERMINATED",
+      "accountClassification": "EMPLOYEE",
+      "approvedRoles": []
+    },
+    {
+      "employeeId": "emp-002",
+      "email": "v.vance@acme.test",
+      "fullName": "Victor Vance",
+      "department": "Finance",
+      "employmentStatus": "TERMINATED",
+      "accountClassification": "EMPLOYEE",
+      "approvedRoles": []
+    },
+    {
+      "employeeId": "emp-003",
+      "email": "j.patel@acme.test",
+      "fullName": "Jyoti Patel",
+      "department": "Engineering",
+      "employmentStatus": "ACTIVE",
+      "accountClassification": "EMPLOYEE",
+      "approvedRoles": ["STANDARD_USER", "SUPPORT_AGENT"]
+    },
+    {
+      "employeeId": "emp-004",
+      "email": "l.oconnor@acme.test",
+      "fullName": "Liam O'Connor",
+      "department": "Sales",
+      "employmentStatus": "ACTIVE",
+      "accountClassification": "EMPLOYEE",
+      "approvedRoles": ["STANDARD_USER"]
+    },
+    {
+      "employeeId": "emp-005",
+      "email": "p.nair@acme.test",
+      "fullName": "Priya Nair",
+      "department": "Procurement",
+      "employmentStatus": "ACTIVE",
+      "accountClassification": "EMPLOYEE",
+      "approvedRoles": ["BILLING_VIEWER"]
+    },
+    {
+      "employeeId": "emp-006",
+      "email": "s.gupta@acme.test",
+      "fullName": "Samir Gupta",
+      "department": "Platform",
+      "employmentStatus": "ACTIVE",
+      "accountClassification": "CONTRACTOR",
+      "contractorExtensionUntil": "2027-06-30",
+      "approvedRoles": ["STANDARD_USER", "BILLING_VIEWER"]
+    },
+    {
+      "employeeId": "emp-007",
+      "email": "e.rostova@acme.test",
+      "fullName": "Elena Rostova",
+      "department": "Legal",
+      "employmentStatus": "ACTIVE",
+      "accountClassification": "EMPLOYEE",
+      "approvedRoles": ["BILLING_VIEWER"]
+    },
+    {
+      "employeeId": "emp-008",
+      "email": "a.rao@acme.test",
+      "fullName": "Asha Rao",
+      "department": "Support",
+      "employmentStatus": "ACTIVE",
+      "accountClassification": "EMPLOYEE",
+      "approvedRoles": ["SUPPORT_AGENT"]
+    },
+    {
+      "employeeId": "emp-009",
+      "email": "m.bell@acme.test",
+      "fullName": "Marcus Bell",
+      "department": "Security",
+      "employmentStatus": "ACTIVE",
+      "accountClassification": "EMPLOYEE",
+      "approvedRoles": ["SUPPORT_AGENT"]
+    },
+    {
+      "employeeId": "emp-010",
+      "email": "d.kim@acme.test",
+      "fullName": "Daniel Kim",
+      "department": "Engineering",
+      "employmentStatus": "ACTIVE",
+      "accountClassification": "EMPLOYEE",
+      "approvedRoles": ["STANDARD_USER", "ERP_ADMIN"]
+    },
+    {
+      "employeeId": "emp-011",
+      "email": "n.okafor@acme.test",
+      "fullName": "Nadia Okafor",
+      "department": "Finance",
+      "employmentStatus": "ACTIVE",
+      "accountClassification": "EMPLOYEE",
+      "approvedRoles": ["BILLING_VIEWER", "BILLING_ADMIN"]
+    },
+    {
+      "employeeId": "emp-012",
+      "email": "t.silva@acme.test",
+      "fullName": "Tiago Silva",
+      "department": "Support",
+      "employmentStatus": "ACTIVE",
+      "accountClassification": "EMPLOYEE",
+      "approvedRoles": ["SUPPORT_AGENT"]
+    },
+    {
+      "employeeId": "emp-013",
+      "email": "h.zhao@acme.test",
+      "fullName": "Hannah Zhao",
+      "department": "Product",
+      "employmentStatus": "ACTIVE",
+      "accountClassification": "EMPLOYEE",
+      "approvedRoles": ["STANDARD_USER"]
+    },
+    {
+      "employeeId": "emp-014",
+      "email": "r.mehta@acme.test",
+      "fullName": "Rohan Mehta",
+      "department": "IT",
+      "employmentStatus": "ACTIVE",
+      "accountClassification": "EMPLOYEE",
+      "approvedRoles": ["SUPPORT_ADMIN", "STANDARD_USER"]
+    }
+  ]
+}
