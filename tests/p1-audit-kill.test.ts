@@ -626,8 +626,17 @@ describe('P1 Audit Chain, Replay, Kill Switch, and Canary Scanner', () => {
       expect(await request('rebind.attacker.example:4099', 'POST', '/api/kill', csrf)).toBe(403);
       expect(await request('rebind.attacker.example:4099', 'POST', '/api/approve', csrf)).toBe(403);
       expect(await request('rebind.attacker.example:4099', 'POST', '/api/reject', csrf)).toBe(403);
-      // Same request with the loopback Host passes the host check (no run active -> 409)
-      expect(await request('localhost:4099', 'POST', '/api/kill', csrf)).toBe(409);
+      // Same request with the loopback Host and a matching Origin passes (no run active -> 409)
+      expect(
+        await request('localhost:4099', 'POST', '/api/kill', { ...csrf, Origin: 'http://localhost:4099' })
+      ).toBe(409);
+      // A POST with no Origin header at all is refused, even with a valid CSRF token and a
+      // loopback Host. Otherwise any local process could read the token from GET /, read an
+      // approvalId from GET /events, and drive the human-approval gate with no human. Browsers
+      // always send Origin on POST, so the dashboard loses nothing.
+      expect(await request('localhost:4099', 'POST', '/api/kill', csrf)).toBe(403);
+      expect(await request('localhost:4099', 'POST', '/api/approve', csrf)).toBe(403);
+      expect(await request('localhost:4099', 'POST', '/api/reject', csrf)).toBe(403);
       // A dashboard opened as 127.0.0.1 can still POST (Origin check accepts that loopback spelling)
       expect(
         await request('127.0.0.1:4099', 'POST', '/api/kill', { ...csrf, Origin: 'http://127.0.0.1:4099' })

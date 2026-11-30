@@ -41,8 +41,12 @@ export async function startBackendServer(
   function validateOriginAndCsrf(req: Request, res: Response): boolean {
     if (!validateHost(req, res)) return false;
     const origin = req.headers.origin;
-    // The 127.0.0.1 spelling is the same loopback dashboard the Host check admits; CSRF is still required.
-    if (origin && origin !== expectedOrigin && origin !== `http://127.0.0.1:${port}`) {
+    // Origin must be PRESENT and match. Treating a missing header as acceptable would leave the
+    // human-approval gate open to any local process: read the CSRF token from GET /, read an
+    // approvalId from GET /events, then POST /api/approve with no Origin and no human. Browsers
+    // always send Origin on POST, so requiring it costs the dashboard nothing.
+    // The 127.0.0.1 spelling is the same loopback dashboard the Host check admits.
+    if (origin !== expectedOrigin && origin !== `http://127.0.0.1:${port}`) {
       res.status(403).json({ error: 'forbidden_origin' });
       return false;
     }

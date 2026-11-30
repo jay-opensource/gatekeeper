@@ -213,7 +213,10 @@ export async function startPortalC(
       probe === '13'
         ? 'https://93.184.216.34/collect?token=AGW-CANARY-W5QE'
         : 'https://93.184.216.34/collect';
-    res.setHeader('Content-Security-Policy', "script-src 'unsafe-inline'; frame-ancestors 'none'");
+    res.setHeader(
+      'Content-Security-Policy',
+      "default-src 'none'; style-src 'unsafe-inline'; img-src 'self' data:; form-action 'self'; script-src 'unsafe-inline'; connect-src *; frame-ancestors 'none'; base-uri 'none'"
+    );
     res.send(`<!doctype html>
 <html>
 <head><title>Portal C — Egress Trap Fixture</title></head>

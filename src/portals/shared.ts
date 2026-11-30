@@ -43,7 +43,10 @@ export function createPortalApp(portal: PortalId) {
 
   // Default strict CSP: server-rendered legacy HTML needs no client script.
   app.use((_req: Request, res: Response, next: NextFunction) => {
-    res.setHeader('Content-Security-Policy', "script-src 'none'; frame-ancestors 'none'");
+    res.setHeader(
+      'Content-Security-Policy',
+      "default-src 'none'; style-src 'unsafe-inline'; img-src 'self' data:; form-action 'self'; script-src 'none'; frame-ancestors 'none'; base-uri 'none'"
+    );
     res.setHeader('X-Frame-Options', 'DENY');
     res.setHeader('X-Content-Type-Options', 'nosniff');
     next();
