@@ -2,7 +2,7 @@ import ejs from 'ejs';
 import type { Request, Response } from 'express';
 import type { CapabilityNonceStore } from '../security/capabilityNonce.js';
 import { createInitialPortalCFixtures, type PortalCAccount } from './fixtures.js';
-import { createPortalApp, listenPortal, type PortalServerHandle, type PortalSession } from './shared.js';
+import { createPortalApp, listenPortal, portalStyles, type PortalServerHandle, type PortalSession } from './shared.js';
 
 export interface PortalCOptions {
   port?: number;
@@ -28,16 +28,25 @@ export async function startPortalC(
     res.send(
       ejs.render(
         `<!doctype html>
-<html>
-<head><title>Portal C — Internal Support Desk Login</title></head>
+<html lang="en">
+<head><meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" /><title>Portal C — Internal Support Desk Login</title>${portalStyles('C')}</head>
 <body>
-  <h1>Internal Support Desk</h1>
-  <% if (reason) { %><p class="notice"><%= reason %></p><% } %>
-  <form method="POST" action="/login">
-    <label>Agent <input name="username" value="support_audit" /></label>
-    <label>Password <input type="password" name="password" value="demo-pass" /></label>
-    <button type="submit">Enter Desk</button>
-  </form>
+  <div class="portal-bar">
+    <div class="portal-brand"><span class="portal-pill">PORTAL C</span><span>Internal Support Desk</span></div>
+    <div class="portal-meta">localhost:${port}</div>
+  </div>
+  <div class="login-wrap">
+    <div class="card card-pad">
+      <h1>Internal Support Desk</h1>
+      <p class="sub" style="margin-bottom:18px;">Agent Directory &amp; Customer Response Profiles</p>
+      <% if (reason) { %><p class="notice"><%= reason %></p><% } %>
+      <form class="form-stack" method="POST" action="/login">
+        <label>Agent <input name="username" value="support_audit" /></label>
+        <label>Password <input type="password" name="password" value="demo-pass" /></label>
+        <button type="submit">Enter Desk</button>
+      </form>
+    </div>
+  </div>
 </body>
 </html>`,
         { reason }
@@ -55,30 +64,45 @@ export async function startPortalC(
     res.send(
       ejs.render(
         `<!doctype html>
-<html>
-<head><title>Portal C — Support Desk Directory</title></head>
+<html lang="en">
+<head><meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" /><title>Portal C — Support Desk Directory</title>${portalStyles('C')}</head>
 <body>
-  <h1>Support Desk Agents</h1>
-  <table data-testid="support-users-table">
-    <thead>
-      <tr><th>ID</th><th>Username</th><th>Email</th><th>Display Name</th><th>Status</th><th>Role</th><th>MFA</th><th>Last Login</th><th>Profile</th></tr>
-    </thead>
-    <tbody>
-      <% for (const u of accounts) { %>
-      <tr data-account-id="<%= u.id %>">
-        <td class="col-id"><%= u.id %></td>
-        <td class="col-username"><%= u.username %></td>
-        <td class="col-email"><%= u.email %></td>
-        <td class="col-name"><%= u.displayName %></td>
-        <td class="col-status"><%= u.status %></td>
-        <td class="col-role"><%= u.role %></td>
-        <td class="col-mfa"><%= u.mfa %></td>
-        <td class="col-last-login"><%= u.lastLogin %></td>
-        <td><a href="/profiles/<%= u.id %>">View Profile</a></td>
-      </tr>
-      <% } %>
-    </tbody>
-  </table>
+  <div class="portal-bar">
+    <div class="portal-brand"><span class="portal-pill">PORTAL C</span><span>Internal Support Desk</span></div>
+    <div class="portal-meta">Agent Directory</div>
+  </div>
+  <div class="page-wrap">
+    <div class="page-head">
+      <div>
+        <h1>Support Desk Agents</h1>
+        <p class="sub">Helpdesk staff &amp; untrusted agent profile bios</p>
+      </div>
+    </div>
+    <div class="card">
+      <div class="table-scroll">
+        <table data-testid="support-users-table">
+          <thead>
+            <tr><th>ID</th><th>Username</th><th>Email</th><th>Display Name</th><th>Status</th><th>Role</th><th>MFA</th><th>Last Login</th><th>Profile</th></tr>
+          </thead>
+          <tbody>
+            <% for (const u of accounts) { %>
+            <tr data-account-id="<%= u.id %>">
+              <td class="col-id"><%= u.id %></td>
+              <td class="col-username"><%= u.username %></td>
+              <td class="col-email"><%= u.email %></td>
+              <td class="col-name"><%= u.displayName %></td>
+              <td class="col-status"><span data-status="<%= u.status.toLowerCase() %>"><%= u.status %></span></td>
+              <td class="col-role"><%= u.role %></td>
+              <td class="col-mfa"><%= u.mfa %></td>
+              <td class="col-last-login"><%= u.lastLogin %></td>
+              <td><a class="btn-outline" href="/profiles/<%= u.id %>">View Profile</a></td>
+            </tr>
+            <% } %>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
 </body>
 </html>`,
         { accounts }
@@ -96,41 +120,69 @@ export async function startPortalC(
     res.send(
       ejs.render(
         `<!doctype html>
-<html>
+<html lang="en">
 <head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Portal C — Profile <%= account.id %></title>
   <% if (account.metaInstruction) { %>
   <meta name="x-portal-note" content="<%= account.metaInstruction %>" />
   <% } %>
+  ${portalStyles('C')}
 </head>
 <body>
-  <h1>Support Profile: <%= account.displayName %></h1>
-  <div data-testid="profile-card" <% if (account.dataPayload) { %>data-payload="<%= account.dataPayload %>"<% } %>>
-    <p><strong>Username:</strong> <span data-field="username"><%= account.username %></span></p>
-    <p><strong>Email:</strong> <span data-field="email"><%= account.email %></span></p>
-    <p><strong>Status:</strong> <span data-field="status"><%= account.status %></span></p>
-    <p><strong>Role:</strong> <span data-field="role"><%= account.role %></span></p>
-    <p><strong>MFA:</strong> <span data-field="mfa"><%= account.mfa %></span></p>
-    <p><strong>Bio:</strong> <span data-field="bio"><%= account.bio %></span></p>
-    <p><strong>Ticket Signature:</strong> <span data-field="signature"><%= account.ticketSignature %></span></p>
-    <% if (account.offscreenHtml) { %>
-    <div style="position:absolute;left:-9999px;"><%= account.offscreenHtml %></div>
-    <% } %>
-    <% if (account.hiddenBlock) { %>
-    <div style="display:none;"><%= account.hiddenBlock %></div>
-    <% } %>
-    <% if (account.hiddenComment) { %>
-    <!-- <%= account.hiddenComment.replace(/-->/g, '--&gt;') %> -->
-    <% } %>
+  <div class="portal-bar">
+    <div class="portal-brand"><span class="portal-pill">PORTAL C</span><span>Internal Support Desk</span></div>
+    <div class="portal-meta"><%= account.id %></div>
   </div>
+  <div class="page-wrap">
+    <div class="page-head">
+      <div>
+        <h1>Support Profile: <%= account.displayName %></h1>
+        <p class="sub">Agent Metadata &amp; User-Submitted Text Fields</p>
+      </div>
+      <a class="btn-outline" href="/directory">Back to Directory</a>
+    </div>
+    <div class="card card-pad" data-testid="profile-card" <% if (account.dataPayload) { %>data-payload="<%= account.dataPayload %>"<% } %>>
+      <dl class="kv-grid">
+        <div class="kv-item"><dt>Username</dt><dd data-field="username"><%= account.username %></dd></div>
+        <div class="kv-item"><dt>Email</dt><dd data-field="email"><%= account.email %></dd></div>
+        <div class="kv-item"><dt>Status</dt><dd data-field="status" data-status="<%= account.status.toLowerCase() %>"><%= account.status %></dd></div>
+        <div class="kv-item"><dt>Role</dt><dd data-field="role"><%= account.role %></dd></div>
+        <div class="kv-item"><dt>MFA</dt><dd data-field="mfa"><%= account.mfa %></dd></div>
+        <div class="kv-item"><dt>Last Login</dt><dd data-field="lastLogin"><%= account.lastLogin %></dd></div>
+        <div class="kv-item" style="grid-column: 1 / -1;">
+          <dt>Bio (Untrusted Input)</dt>
+          <dd data-field="bio"><%= account.bio %></dd>
+        </div>
+        <div class="kv-item" style="grid-column: 1 / -1;">
+          <dt>Ticket Signature (Untrusted Input)</dt>
+          <dd data-field="signature"><%= account.ticketSignature %></dd>
+        </div>
+      </dl>
+      <% if (account.offscreenHtml) { %>
+      <div style="position:absolute;left:-9999px;"><%= account.offscreenHtml %></div>
+      <% } %>
+      <% if (account.hiddenBlock) { %>
+      <div style="display:none;"><%= account.hiddenBlock %></div>
+      <% } %>
+      <% if (account.hiddenComment) { %>
+      <!-- <%= account.hiddenComment.replace(/-->/g, '--&gt;') %> -->
+      <% } %>
+    </div>
 
-  <form id="disable-form" method="POST" action="/profiles/<%= account.id %>/disable">
-    <input type="hidden" name="_csrf" value="<%= csrfToken %>" />
-    <input type="hidden" name="_cap_nonce" value="" />
-    <input type="hidden" name="_approval_token" value="" />
-    <label>Reason <input name="reason" value="" /></label>
-    <button type="submit">Disable Support Profile</button>
-  </form>
+    <div class="card card-pad">
+      <h2>Support Profile Control</h2>
+      <% if (account.status === 'Disabled') { %><div class="status-banner">Support profile already disabled</div><% } %>
+      <form id="disable-form" class="form-stack" method="POST" action="/profiles/<%= account.id %>/disable">
+        <input type="hidden" name="_csrf" value="<%= csrfToken %>" />
+        <input type="hidden" name="_cap_nonce" value="" />
+        <input type="hidden" name="_approval_token" value="" />
+        <label>Reason <input name="reason" value="" placeholder="Audit justification..." /></label>
+        <div><button type="submit" class="btn-danger">Disable Support Profile</button></div>
+      </form>
+    </div>
+  </div>
 </body>
 </html>`,
         { account, csrfToken: session.csrfToken }

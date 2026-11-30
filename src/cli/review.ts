@@ -13,6 +13,17 @@ const backend = await startBackendServer();
 console.log(`Gatekeeper Live Monitor running at http://localhost:${backend.port}`);
 console.log(`Mode: ${cassetteMode} | Headless: ${headless} | Cost: $0.00 API and hosting cost`);
 
+const waitAbortController = new AbortController();
+let exitRequested = false;
+let resolveKeepAlive: (() => void) | null = null;
+const onSignal = () => {
+  exitRequested = true;
+  waitAbortController.abort();
+  resolveKeepAlive?.();
+};
+process.once('SIGINT', onSignal);
+process.once('SIGTERM', onSignal);
+
 try {
   const result = await runAutonomousReview(
     {
@@ -20,7 +31,16 @@ try {
       cassetteMode,
       recordCassette,
       testMode,
-      onLiveEvent: (ev) => backend.publishEvent(ev),
+      waitForPendingApproval: keepAlive,
+      waitAbortSignal: waitAbortController.signal,
+      onLiveEvent: (ev) => {
+        backend.publishEvent(ev);
+        if (keepAlive && ev.type === 'pending_approval') {
+          console.log(
+            `\nHuman approval pending at http://localhost:${backend.port} — Approve/Reject or Emergency Stop in the Live Monitor (or press Ctrl+C to finish without approval).`
+          );
+        }
+      },
     },
     (ctx) => backend.setSessionContext(ctx)
   );
@@ -29,13 +49,14 @@ try {
   console.log(`Audit & evidence directory: ${result.auditDir}`);
   console.log(`Replay command: npm run gatekeeper:replay ${result.runId}`);
 
-  if (keepAlive) {
+  if (keepAlive && !exitRequested) {
     console.log(`\nDashboard staying open at http://localhost:${backend.port} — press Ctrl+C to exit.`);
     await new Promise<void>((resolve) => {
-      process.once('SIGINT', () => resolve());
-      process.once('SIGTERM', () => resolve());
+      resolveKeepAlive = resolve;
     });
   }
 } finally {
+  process.removeListener('SIGINT', onSignal);
+  process.removeListener('SIGTERM', onSignal);
   await backend.close();
 }

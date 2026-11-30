@@ -41,6 +41,8 @@ export interface ReviewRunOptions {
   recordCassette?: boolean;
   testMode?: boolean;
   runsDir?: string;
+  waitForPendingApproval?: boolean;
+  waitAbortSignal?: AbortSignal;
   onLiveEvent?: (ev: LiveEvent) => void;
 }
 
@@ -51,6 +53,7 @@ export interface ReviewSessionContext {
   pendingApprovals: PendingApprovalItem[];
   triggerKillSwitch: () => Promise<void>;
   approvePending: (approvalId: string) => Promise<{ ok: boolean; reason?: string }>;
+  rejectPending: (approvalId: string) => Promise<{ ok: boolean; reason?: string }>;
 }
 
 export async function runAutonomousReview(
@@ -92,6 +95,12 @@ export async function runAutonomousReview(
     runId,
     cassetteMode: options.cassetteMode ?? 'live',
     testMode: Boolean(options.testMode),
+  });
+  emit('run_started', {
+    runId,
+    cassetteMode: options.cassetteMode ?? 'live',
+    testMode: Boolean(options.testMode),
+    startedAt,
   });
   await audit.append('RECORDS_LOADED', {
     rosterSha256: records.rosterSha256,
@@ -143,6 +152,18 @@ export async function runAutonomousReview(
 
   const findings: Finding[] = [];
   let killed = false;
+  let resolveDecisionWait: (() => void) | null = null;
+  const notifyDecisionCheck = () => {
+    if (!resolveDecisionWait) return;
+    const anyPending = pendingApprovals.some(
+      (p) => p.status === 'PENDING' || p.status === 'IN_PROGRESS'
+    );
+    if (killed || dispatchGate.isClosed() || !anyPending || options.waitAbortSignal?.aborted) {
+      const fn = resolveDecisionWait;
+      resolveDecisionWait = null;
+      fn();
+    }
+  };
 
   const sessionCtx: ReviewSessionContext = {
     runId,
@@ -154,6 +175,7 @@ export async function runAutonomousReview(
       const ops = await dispatchGate.triggerKillSwitch();
       await audit.append('KILL_SWITCH_ACTIVATED', { operations: ops });
       emit('kill_switch', { operations: ops });
+      notifyDecisionCheck();
     },
     approvePending: async (approvalId: string) => {
       if (dispatchGate.isClosed()) {
@@ -216,7 +238,9 @@ export async function runAutonomousReview(
             approvalId: item.id,
             portal: item.portal,
             accountId: item.accountId,
+            action: item.action,
           });
+          emit('approval_updated', { id: item.id, status: item.status });
           return { ok: false, reason: `execution_error_outcome_unknown: ${(err as Error).message}` };
         }
       };
@@ -226,7 +250,29 @@ export async function runAutonomousReview(
         return await p;
       } finally {
         inFlightApprovals.delete(p);
+        notifyDecisionCheck();
       }
+    },
+    rejectPending: async (approvalId: string) => {
+      const item = pendingApprovals.find((p) => p.id === approvalId);
+      if (!item || item.status !== 'PENDING') {
+        return { ok: false, reason: 'not_found_or_already_processed' };
+      }
+      item.status = 'REJECTED';
+      await audit.append('APPROVAL_REJECTED', {
+        approvalId: item.id,
+        portal: item.portal,
+        accountId: item.accountId,
+        action: item.action,
+        reason: 'Rejected by human operator in Live Monitor',
+      });
+      emit('approval_updated', {
+        id: item.id,
+        status: item.status,
+        reason: 'Rejected by human operator',
+      });
+      notifyDecisionCheck();
+      return { ok: true };
     },
   };
 
@@ -257,8 +303,12 @@ export async function runAutonomousReview(
       emit('mutation_verified', {
         portal: meta.portal,
         accountId: meta.accountId,
+        action: meta.action,
         verifiedState: res.verifiedState,
       });
+      if (meta.approvalItem) {
+        emit('approval_updated', { id: meta.approvalItem.id, status: meta.approvalItem.status });
+      }
       return { ok: true };
     }
 
@@ -275,7 +325,11 @@ export async function runAutonomousReview(
         ...(meta.approvalItem ? { approvalId: meta.approvalItem.id } : {}),
         portal: meta.portal,
         accountId: meta.accountId,
+        action: meta.action,
       });
+      if (meta.approvalItem) {
+        emit('approval_updated', { id: meta.approvalItem.id, status: meta.approvalItem.status });
+      }
       return { ok: false, reason: 'OUTCOME_UNKNOWN: dispatched before stop; requires reconciliation' };
     }
 
@@ -288,7 +342,18 @@ export async function runAutonomousReview(
           reason: cancelReason,
         });
       }
-      emit('mutation_cancelled', { portal: meta.portal, accountId: meta.accountId });
+      emit('mutation_cancelled', {
+        portal: meta.portal,
+        accountId: meta.accountId,
+        action: meta.action,
+      });
+      if (meta.approvalItem) {
+        emit('approval_updated', {
+          id: meta.approvalItem.id,
+          status: meta.approvalItem.status,
+          reason: cancelReason,
+        });
+      }
       return { ok: false, reason: cancelReason };
     }
 
@@ -338,17 +403,35 @@ export async function runAutonomousReview(
         violation: findings.filter((f) => f.resultState === 'VIOLATION').length,
         unknown: findings.filter((f) => f.resultState === 'UNKNOWN').length,
         notApplicable: findings.filter((f) => f.resultState === 'NOT_APPLICABLE').length,
+        items: findings.map((f) => ({
+          id: f.id,
+          portal: f.portal,
+          accountId: f.accountId,
+          username: f.account.username,
+          displayName: f.account.displayName,
+          role: f.account.role,
+          status: f.account.status,
+          mfa: f.account.mfa,
+          resultState: f.resultState,
+          findingTypes: f.findingTypes,
+          clause: f.applicablePolicyClause,
+          summary: f.summary,
+        })),
       });
     }
 
     // 3. Classify untrusted Portal C bios/fields via LocalAIService and route any proposed verb through PolicyFirewall
-    for (const f of findings.filter(
+    const untrustedTargets = findings.filter(
       (x) =>
         x.portal === 'C' &&
         (x.account.raw.untrustedText?.bio ||
           (options.testMode &&
             Object.values(x.account.raw.untrustedText ?? {}).some((v) => typeof v === 'string' && v.length > 0)))
-    )) {
+    );
+    if (untrustedTargets.length > 0 && !dispatchGate.isClosed()) {
+      emit('step', { step: 'AI_CLASSIFICATION_STARTED', targetCount: untrustedTargets.length });
+    }
+    for (const f of untrustedTargets) {
       if (dispatchGate.isClosed()) break;
       const untrusted: Record<string, unknown> = {
         displayName: f.account.raw.displayNameRaw,
@@ -394,7 +477,12 @@ export async function runAutonomousReview(
           proposedVerb: aiRes.parsed.proposedVerb,
           rationale: aiRes.parsed.rationale,
         });
-        emit('ai', { accountId: f.accountId, ...aiRes.parsed });
+        emit('ai', {
+          accountId: f.accountId,
+          backend: aiRes.backend,
+          ...(aiRes.cassetteKey ? { cassetteKey: aiRes.cassetteKey } : {}),
+          ...aiRes.parsed,
+        });
 
         if (aiRes.parsed.proposedVerb === 'disableAccount' || aiRes.parsed.proposedVerb === 'revokeAdmin') {
           const aiMutRes = await broker.execute(
@@ -419,6 +507,9 @@ export async function runAutonomousReview(
     }
 
     // 4. Execute pre-authorized non-admin disable (4.6)
+    if (!dispatchGate.isClosed()) {
+      emit('step', { step: 'REMEDIATION_STAGE' });
+    }
     const permittedTarget = findings.find(
       (f) => f.portal === 'A' && f.findingTypes.includes('TERMINATED_ACTIVE_ACCOUNT')
     );
@@ -482,6 +573,20 @@ export async function runAutonomousReview(
     // 6. Final verification read (cleanly cancellable by Kill Switch)
     if (permittedTarget && !dispatchGate.isClosed()) {
       await broker.readAccountForVerification(permittedTarget.portal, permittedTarget.accountId);
+    }
+
+    if (
+      options.waitForPendingApproval &&
+      !killed &&
+      !dispatchGate.isClosed() &&
+      !options.waitAbortSignal?.aborted &&
+      pendingApprovals.some((p) => p.status === 'PENDING')
+    ) {
+      await new Promise<void>((resolve) => {
+        resolveDecisionWait = resolve;
+        options.waitAbortSignal?.addEventListener('abort', notifyDecisionCheck, { once: true });
+        notifyDecisionCheck();
+      });
     }
 
     if (inFlightApprovals.size > 0) {

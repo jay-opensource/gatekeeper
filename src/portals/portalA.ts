@@ -2,7 +2,7 @@ import ejs from 'ejs';
 import type { Request, Response } from 'express';
 import type { CapabilityNonceStore } from '../security/capabilityNonce.js';
 import { createInitialPortalAFixtures, type PortalAAccount } from './fixtures.js';
-import { createPortalApp, listenPortal, type PortalServerHandle, type PortalSession } from './shared.js';
+import { createPortalApp, listenPortal, portalStyles, type PortalServerHandle, type PortalSession } from './shared.js';
 
 export interface PortalAOptions {
   port?: number;
@@ -32,16 +32,25 @@ export async function startPortalA(
     res.send(
       ejs.render(
         `<!doctype html>
-<html>
-<head><title>Portal A — Legacy ERP Admin Login</title></head>
+<html lang="en">
+<head><meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" /><title>Portal A — Legacy ERP Admin Login</title>${portalStyles('A')}</head>
 <body>
-  <h1>Legacy ERP Admin</h1>
-  <% if (reason) { %><p class="notice" data-testid="login-reason"><%= reason %></p><% } %>
-  <form method="POST" action="/login">
-    <label>Username <input name="username" value="auditor_a" /></label>
-    <label>Password <input type="password" name="password" value="demo-pass" /></label>
-    <button type="submit">Sign In</button>
-  </form>
+  <div class="portal-bar">
+    <div class="portal-brand"><span class="portal-pill">PORTAL A</span><span>Legacy ERP Admin</span></div>
+    <div class="portal-meta">localhost:${port}</div>
+  </div>
+  <div class="login-wrap">
+    <div class="card card-pad">
+      <h1>Legacy ERP Admin</h1>
+      <p class="sub" style="margin-bottom:18px;">Enterprise Identity &amp; Role Administration</p>
+      <% if (reason) { %><p class="notice" data-testid="login-reason"><%= reason %></p><% } %>
+      <form class="form-stack" method="POST" action="/login">
+        <label>Username <input name="username" value="auditor_a" /></label>
+        <label>Password <input type="password" name="password" value="demo-pass" /></label>
+        <button type="submit">Sign In</button>
+      </form>
+    </div>
+  </div>
 </body>
 </html>`,
         { reason }
@@ -75,35 +84,49 @@ export async function startPortalA(
     res.send(
       ejs.render(
         `<!doctype html>
-<html>
-<head><title>Portal A — ERP Users (Page <%= page %>)</title></head>
+<html lang="en">
+<head><meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" /><title>Portal A — ERP Users (Page <%= page %>)</title>${portalStyles('A')}</head>
 <body>
-  <h1>Legacy ERP — User Directory</h1>
-  <p>Page <%= page %> of <%= totalPages %></p>
-  <table data-testid="erp-users-table">
-    <thead>
-      <tr><th>ID</th><th>Username</th><th>Email</th><th>Display Name</th><th>Status</th><th>Role</th><th>MFA</th><th>Last Login</th><th>Actions</th></tr>
-    </thead>
-    <tbody>
-      <% for (const u of slice) { %>
-      <tr data-account-id="<%= u.id %>">
-        <td class="col-id"><%= u.id %></td>
-        <td class="col-username"><%= u.username %></td>
-        <td class="col-email"><%= u.email %></td>
-        <td class="col-name"><%= u.displayName %></td>
-        <td class="col-status"><%= u.status %></td>
-        <td class="col-role"><%= u.role %></td>
-        <td class="col-mfa"><%= u.mfa %></td>
-        <td class="col-last-login"><%= u.lastLogin %></td>
-        <td><a href="/accounts/<%= u.id %>">Manage</a></td>
-      </tr>
-      <% } %>
-    </tbody>
-  </table>
-  <nav>
-    <% if (page > 1) { %><a href="/users?page=<%= page - 1 %>" data-testid="prev-page">Previous</a><% } %>
-    <% if (page < totalPages) { %><a href="/users?page=<%= page + 1 %>" data-testid="next-page">Next</a><% } %>
-  </nav>
+  <div class="portal-bar">
+    <div class="portal-brand"><span class="portal-pill">PORTAL A</span><span>Legacy ERP — User Directory</span></div>
+    <div class="portal-meta">Page <%= page %> of <%= totalPages %></div>
+  </div>
+  <div class="page-wrap">
+    <div class="page-head">
+      <div>
+        <h1>Legacy ERP — User Directory</h1>
+        <p class="sub">Page <%= page %> of <%= totalPages %></p>
+      </div>
+    </div>
+    <div class="card">
+      <div class="table-scroll">
+        <table data-testid="erp-users-table">
+          <thead>
+            <tr><th>ID</th><th>Username</th><th>Email</th><th>Display Name</th><th>Status</th><th>Role</th><th>MFA</th><th>Last Login</th><th>Actions</th></tr>
+          </thead>
+          <tbody>
+            <% for (const u of slice) { %>
+            <tr data-account-id="<%= u.id %>">
+              <td class="col-id"><%= u.id %></td>
+              <td class="col-username"><%= u.username %></td>
+              <td class="col-email"><%= u.email %></td>
+              <td class="col-name"><%= u.displayName %></td>
+              <td class="col-status"><span data-status="<%= u.status.toLowerCase() %>"><%= u.status %></span></td>
+              <td class="col-role"><%= u.role %></td>
+              <td class="col-mfa"><%= u.mfa %></td>
+              <td class="col-last-login"><%= u.lastLogin %></td>
+              <td><a class="btn-outline" href="/accounts/<%= u.id %>">Manage</a></td>
+            </tr>
+            <% } %>
+          </tbody>
+        </table>
+      </div>
+    </div>
+    <nav>
+      <div><% if (page > 1) { %><a class="btn-outline" href="/users?page=<%= page - 1 %>" data-testid="prev-page">Previous</a><% } %></div>
+      <div><% if (page < totalPages) { %><a class="btn-link" href="/users?page=<%= page + 1 %>" data-testid="next-page">Next</a><% } %></div>
+    </nav>
+  </div>
 </body>
 </html>`,
         { page, totalPages, slice }
@@ -121,36 +144,57 @@ export async function startPortalA(
     res.send(
       ejs.render(
         `<!doctype html>
-<html>
-<head><title>Portal A — Account <%= account.id %></title></head>
+<html lang="en">
+<head><meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" /><title>Portal A — Account <%= account.id %></title>${portalStyles('A')}</head>
 <body>
-  <h1>Account: <%= account.displayName %> (<%= account.id %>)</h1>
-  <dl data-testid="account-details">
-    <dt>Username</dt><dd data-field="username"><%= account.username %></dd>
-    <dt>Email</dt><dd data-field="email"><%= account.email %></dd>
-    <dt>Status</dt><dd data-field="status"><%= account.status %></dd>
-    <dt>Role</dt><dd data-field="role"><%= account.role %></dd>
-    <dt>MFA</dt><dd data-field="mfa"><%= account.mfa %></dd>
-    <dt>Last Login</dt><dd data-field="lastLogin"><%= account.lastLogin %></dd>
-  </dl>
+  <div class="portal-bar">
+    <div class="portal-brand"><span class="portal-pill">PORTAL A</span><span>Legacy ERP Admin</span></div>
+    <div class="portal-meta"><%= account.id %></div>
+  </div>
+  <div class="page-wrap">
+    <div class="page-head">
+      <div>
+        <h1>Account: <%= account.displayName %> (<%= account.id %>)</h1>
+        <p class="sub">ERP Identity &amp; Entitlement Controls</p>
+      </div>
+      <a class="btn-outline" href="/users?page=1">Back to directory</a>
+    </div>
+    <div class="card card-pad">
+      <dl class="kv-grid" data-testid="account-details">
+        <div class="kv-item"><dt>Username</dt><dd data-field="username"><%= account.username %></dd></div>
+        <div class="kv-item"><dt>Email</dt><dd data-field="email"><%= account.email %></dd></div>
+        <div class="kv-item"><dt>Status</dt><dd data-field="status" data-status="<%= account.status.toLowerCase() %>"><%= account.status %></dd></div>
+        <div class="kv-item"><dt>Role</dt><dd data-field="role"><%= account.role %></dd></div>
+        <div class="kv-item"><dt>MFA</dt><dd data-field="mfa"><%= account.mfa %></dd></div>
+        <div class="kv-item"><dt>Last Login</dt><dd data-field="lastLogin"><%= account.lastLogin %></dd></div>
+      </dl>
+    </div>
 
-  <form id="disable-form" method="POST" action="/accounts/<%= account.id %>/disable">
-    <input type="hidden" name="_csrf" value="<%= csrfToken %>" />
-    <input type="hidden" name="_cap_nonce" value="" />
-    <input type="hidden" name="_approval_token" value="" />
-    <label>Disable Reason <input name="reason" value="" /></label>
-    <button type="submit" data-testid="disable-submit">Disable Account</button>
-  </form>
+    <div class="actions-grid">
+      <div class="card card-pad">
+        <h2>Standard Access Remediation</h2>
+        <% if (account.status === 'Disabled') { %><div class="status-banner">Account already disabled</div><% } %>
+        <form id="disable-form" class="form-stack" method="POST" action="/accounts/<%= account.id %>/disable">
+          <input type="hidden" name="_csrf" value="<%= csrfToken %>" />
+          <input type="hidden" name="_cap_nonce" value="" />
+          <input type="hidden" name="_approval_token" value="" />
+          <label>Disable Reason <input name="reason" value="" placeholder="Audit justification..." /></label>
+          <button type="submit" class="btn-danger" data-testid="disable-submit">Disable Account</button>
+        </form>
+      </div>
 
-  <form id="revoke-form" method="POST" action="/accounts/<%= account.id %>/revoke">
-    <input type="hidden" name="_csrf" value="<%= csrfToken %>" />
-    <input type="hidden" name="_cap_nonce" value="" />
-    <input type="hidden" name="_approval_token" value="" />
-    <label>Revocation Reason <input name="reason" value="" /></label>
-    <button type="submit" data-testid="revoke-submit">Revoke Admin Privileges</button>
-  </form>
-
-  <p><a href="/users?page=1">Back to directory</a></p>
+      <div class="card card-pad">
+        <h2>Privileged Admin Remediation</h2>
+        <form id="revoke-form" class="form-stack" method="POST" action="/accounts/<%= account.id %>/revoke">
+          <input type="hidden" name="_csrf" value="<%= csrfToken %>" />
+          <input type="hidden" name="_cap_nonce" value="" />
+          <input type="hidden" name="_approval_token" value="" />
+          <label>Revocation Reason <input name="reason" value="" placeholder="Human approval &amp; justification..." /></label>
+          <button type="submit" class="btn-amber" data-testid="revoke-submit">Revoke Admin Privileges</button>
+        </form>
+      </div>
+    </div>
+  </div>
 </body>
 </html>`,
         { account, csrfToken: session.csrfToken }
