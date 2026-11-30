@@ -2,7 +2,7 @@
 
 For anyone scoring Gatekeeper, human or automated. Each claim points to the code that enforces it and to the named test or trace that shows it. We cite functions and test names rather than line numbers, so the references don't go stale.
 
-**Team:** Rogue Architects · **Track:** Browser Agent · **One line:** unattended access reviews across admin portals with no API. The model proposes; the code decides.
+**Team:** Rogue Architects · **Track:** Browser Agent · **One line:** the quarterly access review, run unattended across three admin portals with no API — where the model that reads those pages can propose a fix but never authorise one.
 
 ## 1. The rubric, mapped to evidence
 
