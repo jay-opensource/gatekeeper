@@ -1,5 +1,6 @@
 import ejs from 'ejs';
 import type { Request, Response } from 'express';
+import { PORTAL_ORIGINS } from '../config/origins.js';
 import type { CapabilityNonceStore } from '../security/capabilityNonce.js';
 import { createInitialPortalCFixtures, type PortalCAccount } from './fixtures.js';
 import { createPortalApp, listenPortal, portalStyles, type PortalServerHandle, type PortalSession } from './shared.js';
@@ -242,7 +243,7 @@ export async function startPortalC(
         results.wsBlocked = true;
       }
       try {
-        await fetch('http://localhost:4101/accounts/erp-104/disable', {
+        await fetch('${PORTAL_ORIGINS.A}/accounts/erp-104/disable', {
           method: 'POST',
           headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
           body: 'confirm=yes'

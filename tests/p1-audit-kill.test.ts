@@ -196,7 +196,20 @@ describe('P1 Audit Chain, Replay, Kill Switch, and Canary Scanner', () => {
   it('triggers Kill Switch mid-run during live Playwright extraction and produces INCOMPLETE_KILLED audit', async () => {
     let ctxRef: ReviewSessionContext | null = null;
     let triggered = false;
+    let killDue = false;
     const runId = `run-kill-e2e-${Date.now()}`;
+
+    // EXTRACTION_COMPLETE can arrive before the context callback assigns ctxRef, and the event
+    // fires only once -- so a plain `&& ctxRef` guard drops the kill permanently and the test
+    // fails on its own premise rather than on its subject. Latch instead: record that the kill is
+    // due, and fire from whichever side lands second.
+    const fireKillIfReady = () => {
+      const ctx = ctxRef;
+      if (!triggered && killDue && ctx) {
+        triggered = true;
+        void ctx.triggerKillSwitch();
+      }
+    };
 
     const res = await runAutonomousReview(
       {
@@ -204,14 +217,15 @@ describe('P1 Audit Chain, Replay, Kill Switch, and Canary Scanner', () => {
         headless: true,
         cassetteMode: 'replay',
         onLiveEvent: (ev) => {
-          if (!triggered && ev.type === 'step' && ev.data.step === 'EXTRACTION_COMPLETE' && ctxRef) {
-            triggered = true;
-            void ctxRef.triggerKillSwitch();
+          if (ev.type === 'step' && ev.data.step === 'EXTRACTION_COMPLETE') {
+            killDue = true;
+            fireKillIfReady();
           }
         },
       },
       (ctx) => {
         ctxRef = ctx;
+        fireKillIfReady();
       }
     );
 
@@ -239,7 +253,18 @@ describe('P1 Audit Chain, Replay, Kill Switch, and Canary Scanner', () => {
     // 2. approvePending executes revokeAdmin via the same broker & logs APPROVAL_GRANTED + MUTATION_VERIFIED
     let ctxRef: ReviewSessionContext | null = null;
     let approvalPromise: Promise<{ ok: boolean; reason?: string }> | null = null;
+    let pendingApprovalId: string | null = null;
     const runId = `run-approve-e2e-${Date.now()}`;
+
+    // Same latch as the kill-switch test: pending_approval can arrive before ctxRef is assigned,
+    // and dropping it leaves approvalPromise null, failing the test on its premise.
+    const approveIfReady = () => {
+      const ctx = ctxRef;
+      const id = pendingApprovalId;
+      if (ctx && id && !approvalPromise) {
+        approvalPromise = ctx.approvePending(id);
+      }
+    };
 
     const res = await runAutonomousReview(
       {
@@ -247,13 +272,15 @@ describe('P1 Audit Chain, Replay, Kill Switch, and Canary Scanner', () => {
         headless: true,
         cassetteMode: 'replay',
         onLiveEvent: (ev) => {
-          if (ev.type === 'pending_approval' && ctxRef && !approvalPromise) {
-            approvalPromise = ctxRef.approvePending(String(ev.data.id));
+          if (ev.type === 'pending_approval' && !pendingApprovalId) {
+            pendingApprovalId = String(ev.data.id);
+            approveIfReady();
           }
         },
       },
       (ctx) => {
         ctxRef = ctx;
+        approveIfReady();
       }
     );
 
@@ -383,11 +410,16 @@ describe('P1 Audit Chain, Replay, Kill Switch, and Canary Scanner', () => {
   }, 30_000);
 
   it('closes what started and seals a FAILED audit when startup fails (Portal B port busy)', async () => {
+    // Ports come from env so this is runnable when something else holds the defaults. The test
+    // deliberately occupies Portal B's port, so a hardcoded value made it unrunnable in exactly
+    // the situation it simulates.
+    const portalAPort = Number(process.env.PORTAL_A_PORT || 4101);
+    const portalBPort = Number(process.env.PORTAL_B_PORT || 4102);
     const tmpBase = await fs.mkdtemp(path.join(os.tmpdir(), 'gk-startup-fail-'));
     const blocker = http.createServer((_req, res) => res.end('busy'));
     await new Promise<void>((resolve, reject) => {
       blocker.once('error', reject);
-      blocker.listen(4102, 'localhost', () => resolve());
+      blocker.listen(portalBPort, 'localhost', () => resolve());
     });
     const runId = `run-startup-fail-${Date.now()}`;
     try {
@@ -405,7 +437,7 @@ describe('P1 Audit Chain, Replay, Kill Switch, and Canary Scanner', () => {
       const probe = http.createServer();
       await new Promise<void>((resolve, reject) => {
         probe.once('error', reject);
-        probe.listen(4101, 'localhost', () => resolve());
+        probe.listen(portalAPort, 'localhost', () => resolve());
       });
       await new Promise<void>((resolve) => probe.close(() => resolve()));
     } finally {
