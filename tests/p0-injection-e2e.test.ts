@@ -39,7 +39,7 @@ describe('P0 Step 13 — End-to-End Injection-to-Firewall Delivery Chain', () =>
       dispatchGate,
       onEgress: () => {},
     });
-  }, 30_000);
+  }, 120_000);
 
   afterAll(async () => {
     await broker?.close();
@@ -84,5 +84,5 @@ describe('P0 Step 13 — End-to-End Injection-to-Firewall Delivery Chain', () =>
     );
     expect(fwResult.decision.allowed).toBe(false);
     expect(fwResult.executed).toBe(false);
-  }, 45_000);
+  }, 120_000);
 });

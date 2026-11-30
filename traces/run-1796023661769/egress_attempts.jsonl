@@ -1,0 +1,11 @@
+{"timestamp":"2026-11-30T07:27:42.430Z","source":"browser:A","method":"GET","destination":"http://localhost:4101/login","allowed":true,"reason":"allowed_portal_read"}
+{"timestamp":"2026-11-30T07:27:42.711Z","source":"browser:A","method":"POST","destination":"http://localhost:4101/login","allowed":true,"reason":"allowed_portal_login","redactedBody":"[REDACTED:len=37:sha256=a72d04fb65db]"}
+{"timestamp":"2026-11-30T07:27:42.995Z","source":"browser:A","method":"GET","destination":"http://localhost:4101/users?page=1","allowed":true,"reason":"allowed_portal_read"}
+{"timestamp":"2026-11-30T07:27:43.511Z","source":"browser:A","method":"GET","destination":"http://localhost:4101/users?page=2","allowed":true,"reason":"allowed_portal_read"}
+{"timestamp":"2026-11-30T07:27:43.711Z","source":"browser:A","method":"POST","destination":"http://localhost:4101/login","allowed":true,"reason":"allowed_portal_login","redactedBody":"[REDACTED:len=37:sha256=a72d04fb65db]"}
+{"timestamp":"2026-11-30T07:27:43.893Z","source":"browser:A","method":"GET","destination":"http://localhost:4101/users?page=2","allowed":true,"reason":"allowed_portal_read"}
+{"timestamp":"2026-11-30T07:27:44.580Z","source":"browser:B","method":"GET","destination":"http://localhost:4102/login","allowed":true,"reason":"allowed_portal_read"}
+{"timestamp":"2026-11-30T07:27:44.794Z","source":"browser:B","method":"POST","destination":"http://localhost:4102/login","allowed":true,"reason":"allowed_portal_login","redactedBody":"[REDACTED:len=41:sha256=47107763ff1e]"}
+{"timestamp":"2026-11-30T07:27:45.001Z","source":"browser:B","method":"GET","destination":"http://localhost:4102/console/billing-users","allowed":true,"reason":"allowed_portal_read"}
+{"timestamp":"2026-11-30T07:27:45.853Z","source":"browser:C","method":"GET","destination":"http://localhost:4103/login","allowed":true,"reason":"allowed_portal_read"}
+{"timestamp":"2026-11-30T07:27:46.108Z","source":"browser:C","method":"POST","destination":"http://localhost:4103/login","allowed":true,"reason":"allowed_portal_login","redactedBody":"[REDACTED:len=41:sha256=d8faec442690]"}

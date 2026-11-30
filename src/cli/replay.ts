@@ -163,12 +163,23 @@ export async function replayAuditRun(
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  // Loaded only when run as the CLI (not when tests import replayAuditRun), so AUDIT_HMAC_KEY in .env
+  // is honoured exactly as `gatekeeper:review` honours it when signing.
+  (await import('dotenv')).config();
   const runId = process.argv[2];
+  const runsDirArg = process.argv[3];
   if (!runId) {
-    console.error('Usage: npm run gatekeeper:replay <run-id>');
+    console.error('Usage: npm run gatekeeper:replay <run-id> [runs-dir]');
+    console.error('  runs-dir defaults to ./runs, e.g. npm run gatekeeper:replay run-reference-001 traces');
     process.exit(1);
   }
-  const summary = await replayAuditRun(runId);
+  let summary: ReplaySummary;
+  try {
+    summary = await replayAuditRun(runId, runsDirArg ? path.resolve(runsDirArg) : undefined);
+  } catch (err) {
+    console.error(`Replay failed: ${(err as Error).message}`);
+    process.exit(1);
+  }
   console.log(JSON.stringify(summary, null, 2));
   if (!summary.chainValid) {
     process.exit(2);

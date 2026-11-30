@@ -1,0 +1,3 @@
+team = "Rogue Architects"
+track = "Browser Agent"
+pitch = "Unattended access reviews across three admin portals with no API: it finds leavers and over-privileged accounts, fixes what policy allows and proves each fix, and queues admin revocations for one human approval. The model proposes; the code decides."

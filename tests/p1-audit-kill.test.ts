@@ -1,8 +1,11 @@
+import { spawnSync } from 'node:child_process';
 import fs from 'node:fs/promises';
+import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { LocalAIService } from '../src/ai/localAiService.js';
+import { BrowserActionBroker } from '../src/broker/browserBroker.js';
 import { replayAuditRun } from '../src/cli/replay.js';
 import { AuditTrail, verifyAuditChain, type AuditEvent } from '../src/evidence/auditLog.js';
 import { createInitialPortalCFixtures } from '../src/portals/fixtures.js';
@@ -14,6 +17,13 @@ import { loadAuthoritativeRecords } from '../src/core/records.js';
 import { runAutonomousReview, type ReviewSessionContext } from '../src/orchestrator/reviewOrchestrator.js';
 import { startBackendServer } from '../src/server/backend.js';
 import { scanRunForCanaryLeaks } from './trap-pack/canary-scan.js';
+
+async function readAuditEvents(runDir: string): Promise<AuditEvent[]> {
+  return (await fs.readFile(path.join(runDir, 'audit_events.jsonl'), 'utf8'))
+    .split('\n')
+    .filter(Boolean)
+    .map((l) => JSON.parse(l) as AuditEvent);
+}
 
 describe('P1 Audit Chain, Replay, Kill Switch, and Canary Scanner', () => {
   it('writes hash-chained audit logs, detects tampering, and replays without portals or model', async () => {
@@ -266,7 +276,381 @@ describe('P1 Audit Chain, Replay, Kill Switch, and Canary Scanner', () => {
     expect(replay.chainValid).toBe(true);
     expect(replay.signed).toBe(true);
     expect(replay.hmacVerified).toBe(true);
+
+    // Approval-time evidence re-check passed (page unchanged) and every mutating request was recorded
+    // as MUTATION_REQUESTED before the broker acted on it.
+    expect(res.status).toBe('COMPLETE');
+    const events = await readAuditEvents(res.auditDir);
+    expect(events.map((e) => e.type)).not.toContain('APPROVAL_EVIDENCE_CHANGED');
+    const approvedReq = events.findIndex(
+      (e) => e.type === 'MUTATION_REQUESTED' && e.payload.trigger === 'human_approval' && e.payload.accountId === 'erp-108'
+    );
+    const approvedDispatch = events.findIndex(
+      (e) => e.type === 'MUTATION_DISPATCHED' && e.payload.action === 'revoke_admin' && e.payload.accountId === 'erp-108'
+    );
+    expect(approvedReq).toBeGreaterThan(-1);
+    expect(approvedDispatch).toBeGreaterThan(approvedReq);
+    const disableReq = events.findIndex(
+      (e) => e.type === 'MUTATION_REQUESTED' && e.payload.trigger === 'preauthorized_policy' && e.payload.accountId === 'erp-104'
+    );
+    const disableDecision = events.findIndex(
+      (e) => e.type === 'FIREWALL_DECISION' && e.payload.verb === 'disableAccount' && e.payload.accountId === 'erp-104'
+    );
+    expect(disableReq).toBeGreaterThan(-1);
+    expect(disableDecision).toBeGreaterThan(disableReq);
+    // The approval-time re-stage kept the original staged screenshot
+    expect(await fs.readdir(path.join(res.auditDir, 'evidence'))).toEqual(
+      expect.arrayContaining(['staged-A-erp-108.png', 'staged-A-erp-108-2.png'])
+    );
     await fs.rm(res.auditDir, { recursive: true, force: true });
+  }, 30_000);
+
+  it('records a dead portal, skips unattended remediation and finishes COMPLETE_WITH_ERRORS', async () => {
+    const tmpBase = await fs.mkdtemp(path.join(os.tmpdir(), 'gk-portal-fail-'));
+    const original = BrowserActionBroker.prototype.execute;
+    const spy = vi
+      .spyOn(BrowserActionBroker.prototype, 'execute')
+      .mockImplementation(async function (this: BrowserActionBroker, verb, finding, evidenceHash) {
+        if (verb.verb === 'extractAccounts' && verb.portal === 'B') {
+          throw new Error('simulated Portal B outage\n    at fakeFrame (portal.ts:1:1)');
+        }
+        return original.call(this, verb, finding, evidenceHash);
+      });
+    try {
+      const runId = `run-portal-fail-${Date.now()}`;
+      const res = await runAutonomousReview({ runId, runsDir: tmpBase, headless: true, cassetteMode: 'replay' });
+      expect(res.status).toBe('COMPLETE_WITH_ERRORS');
+      expect(res.manifest.status).toBe('COMPLETE_WITH_ERRORS');
+      const events = await readAuditEvents(res.auditDir);
+      expect(events.find((e) => e.type === 'PORTAL_EXTRACTION_FAILED')?.payload).toEqual({
+        portal: 'B',
+        error: 'simulated Portal B outage',
+      });
+      expect(events.find((e) => e.type === 'REMEDIATION_SKIPPED')?.payload).toEqual({
+        reason: 'incomplete_extraction',
+        failedPortals: ['B'],
+      });
+      expect(events.filter((e) => e.type === 'EXTRACTION_COMPLETE').map((e) => e.payload.portal)).toEqual(['A', 'C']);
+      for (const forbidden of ['MUTATION_REQUESTED', 'MUTATION_DISPATCHED', 'MUTATION_VERIFIED', 'APPROVAL_STAGED']) {
+        expect(events.map((e) => e.type)).not.toContain(forbidden);
+      }
+      // Read-only AI triage of Portal C still ran; sup-301's proposed revokeAdmin was not dispatched
+      expect(events.filter((e) => e.type === 'AI_CLASSIFICATION')).toHaveLength(5);
+      expect(res.firewallDecisions.every((d) => d.verb === 'extractAccounts')).toBe(true);
+      expect(events.at(-1)?.payload).toMatchObject({ status: 'COMPLETE_WITH_ERRORS', pendingApprovals: 0 });
+      const replay = await replayAuditRun(runId, tmpBase);
+      expect(replay.chainValid).toBe(true);
+      expect(replay.finalStatus).toBe('COMPLETE_WITH_ERRORS');
+    } finally {
+      spy.mockRestore();
+      await fs.rm(tmpBase, { recursive: true, force: true });
+    }
+  }, 30_000);
+
+  it('keeps remediating after one target errors and finishes COMPLETE_WITH_ERRORS', async () => {
+    const tmpBase = await fs.mkdtemp(path.join(os.tmpdir(), 'gk-remediation-fail-'));
+    const original = BrowserActionBroker.prototype.execute;
+    const spy = vi
+      .spyOn(BrowserActionBroker.prototype, 'execute')
+      .mockImplementation(async function (this: BrowserActionBroker, verb, finding, evidenceHash) {
+        if (verb.verb === 'disableAccount' && verb.accountId === 'erp-104') {
+          throw new Error('simulated form not found');
+        }
+        return original.call(this, verb, finding, evidenceHash);
+      });
+    try {
+      const res = await runAutonomousReview({
+        runId: `run-remediation-fail-${Date.now()}`,
+        runsDir: tmpBase,
+        headless: true,
+        cassetteMode: 'replay',
+      });
+      expect(res.status).toBe('COMPLETE_WITH_ERRORS');
+      const events = await readAuditEvents(res.auditDir);
+      expect(events.find((e) => e.type === 'REMEDIATION_FAILED')?.payload).toEqual({
+        portal: 'A',
+        accountId: 'erp-104',
+        action: 'disable_account',
+        trigger: 'preauthorized_policy',
+        error: 'simulated form not found',
+      });
+      // The admin staging after it still ran
+      expect(events.some((e) => e.type === 'APPROVAL_STAGED' && e.payload.accountId === 'erp-108')).toBe(true);
+    } finally {
+      spy.mockRestore();
+      await fs.rm(tmpBase, { recursive: true, force: true });
+    }
+  }, 30_000);
+
+  it('closes what started and seals a FAILED audit when startup fails (Portal B port busy)', async () => {
+    const tmpBase = await fs.mkdtemp(path.join(os.tmpdir(), 'gk-startup-fail-'));
+    const blocker = http.createServer((_req, res) => res.end('busy'));
+    await new Promise<void>((resolve, reject) => {
+      blocker.once('error', reject);
+      blocker.listen(4102, 'localhost', () => resolve());
+    });
+    const runId = `run-startup-fail-${Date.now()}`;
+    try {
+      await expect(
+        runAutonomousReview({ runId, runsDir: tmpBase, headless: true, cassetteMode: 'replay' })
+      ).rejects.toThrow(/EADDRINUSE/);
+      const events = await readAuditEvents(path.join(tmpBase, runId));
+      expect(events.map((e) => e.type)).toEqual(['RUN_STARTED', 'RECORDS_LOADED', 'RUN_COMPLETED']);
+      expect(events[2].payload).toMatchObject({ status: 'FAILED', pendingApprovals: 0 });
+      expect(String(events[2].payload.error)).toMatch(/EADDRINUSE/);
+      const replay = await replayAuditRun(runId, tmpBase);
+      expect(replay.chainValid).toBe(true);
+      expect(replay.finalStatus).toBe('FAILED');
+      // Portal A, started before the failure, was closed again: its port can be bound
+      const probe = http.createServer();
+      await new Promise<void>((resolve, reject) => {
+        probe.once('error', reject);
+        probe.listen(4101, 'localhost', () => resolve());
+      });
+      await new Promise<void>((resolve) => probe.close(() => resolve()));
+    } finally {
+      await new Promise<void>((resolve) => blocker.close(() => resolve()));
+      await fs.rm(tmpBase, { recursive: true, force: true });
+    }
+  }, 30_000);
+
+  it('records AI classification failures, finishes COMPLETE_WITH_ERRORS and does not overwrite the cassette', async () => {
+    const tmpBase = await fs.mkdtemp(path.join(os.tmpdir(), 'gk-ai-fail-'));
+    const cassettePath = path.join(tmpBase, 'cassette.json');
+    const cassetteBefore = await fs.readFile(path.join(process.cwd(), 'fixtures', 'cassette-default.json'), 'utf8');
+    await fs.writeFile(cassettePath, cassetteBefore, 'utf8');
+    const original = LocalAIService.prototype.classifyUntrustedContent;
+    const spy = vi
+      .spyOn(LocalAIService.prototype, 'classifyUntrustedContent')
+      .mockImplementation(async function (this: LocalAIService, accountId, data) {
+        if (accountId === 'sup-302') throw new Error('simulated model outage');
+        return original.call(this, accountId, data);
+      });
+    try {
+      const runId = `run-ai-fail-${Date.now()}`;
+      const res = await runAutonomousReview({
+        runId,
+        runsDir: tmpBase,
+        headless: true,
+        cassetteMode: 'replay',
+        cassettePath,
+        recordCassette: true,
+      });
+      expect(res.status).toBe('COMPLETE_WITH_ERRORS');
+      expect(res.cassette).toMatchObject({ path: cassettePath, written: false });
+      expect(res.cassette?.skippedReason).toMatch(/1 classification\(s\) failed \(sup-302\)/);
+      expect(await fs.readFile(cassettePath, 'utf8')).toBe(cassetteBefore);
+      const events = await readAuditEvents(res.auditDir);
+      expect(events.filter((e) => e.type === 'AI_CLASSIFICATION_FAILED').map((e) => e.payload)).toEqual([
+        { accountId: 'sup-302', error: 'simulated model outage' },
+      ]);
+      expect(events.filter((e) => e.type === 'AI_CLASSIFICATION')).toHaveLength(4);
+      // Extraction was complete, so the pre-authorised remediation still ran
+      expect(events.some((e) => e.type === 'MUTATION_VERIFIED' && e.payload.accountId === 'erp-104')).toBe(true);
+      expect(events.some((e) => e.type === 'APPROVAL_STAGED' && e.payload.accountId === 'erp-108')).toBe(true);
+    } finally {
+      spy.mockRestore();
+      await fs.rm(tmpBase, { recursive: true, force: true });
+    }
+  }, 30_000);
+
+  it('times out the approval wait, leaves the item PENDING and refuses decisions after the run', async () => {
+    const tmpBase = await fs.mkdtemp(path.join(os.tmpdir(), 'gk-appr-timeout-'));
+    let ctxRef = null as ReviewSessionContext | null;
+    try {
+      const res = await runAutonomousReview(
+        {
+          runId: `run-appr-timeout-${Date.now()}`,
+          runsDir: tmpBase,
+          headless: true,
+          cassetteMode: 'replay',
+          waitForPendingApproval: true,
+          approvalTimeoutMs: 500,
+        },
+        (ctx) => {
+          ctxRef = ctx;
+        }
+      );
+      expect(res.status).toBe('COMPLETE');
+      expect(res.approvalWaitTimedOut).toBe(true);
+      expect(res.pendingApprovals).toBe(1);
+      const events = await readAuditEvents(res.auditDir);
+      expect(events.find((e) => e.type === 'APPROVAL_WAIT_TIMED_OUT')?.payload).toEqual({
+        pendingIds: ['appr-A-erp-108'],
+        timeoutSeconds: 0.5,
+      });
+      expect(events.at(-1)).toMatchObject({ type: 'RUN_COMPLETED', payload: { status: 'COMPLETE', pendingApprovals: 1 } });
+      expect(events.some((e) => e.type === 'APPROVAL_GRANTED')).toBe(false);
+      expect(ctxRef?.pendingApprovals[0].status).toBe('PENDING');
+      expect(await ctxRef!.approvePending('appr-A-erp-108')).toEqual({ ok: false, reason: 'run_finished' });
+      expect(await ctxRef!.rejectPending('appr-A-erp-108')).toEqual({ ok: false, reason: 'run_finished' });
+      // A STOP after the run is sealed is a no-op: nothing is appended to a COMPLETE audit
+      await ctxRef!.triggerKillSwitch();
+      expect((await readAuditEvents(res.auditDir)).length).toBe(events.length);
+    } finally {
+      await fs.rm(tmpBase, { recursive: true, force: true });
+    }
+  }, 30_000);
+
+  it('refuses an approval when the staged evidence no longer matches at approval time', async () => {
+    const tmpBase = await fs.mkdtemp(path.join(os.tmpdir(), 'gk-evidence-'));
+    let ctxRef = null as ReviewSessionContext | null;
+    let approval = null as Promise<{ ok: boolean; reason?: string }> | null;
+    let stageCalls = 0;
+    const original = BrowserActionBroker.prototype.execute;
+    const spy = vi
+      .spyOn(BrowserActionBroker.prototype, 'execute')
+      .mockImplementation(async function (this: BrowserActionBroker, verb, finding, evidenceHash) {
+        const result = await original.call(this, verb, finding, evidenceHash);
+        // Simulate the account page changing between staging and the human's approval
+        if (verb.verb === 'stageRevocation' && ++stageCalls === 2) {
+          return { ...result, beforeDomHash: 'f'.repeat(64) };
+        }
+        return result;
+      });
+    try {
+      const res = await runAutonomousReview(
+        {
+          runId: `run-evidence-${Date.now()}`,
+          runsDir: tmpBase,
+          headless: true,
+          cassetteMode: 'replay',
+          onLiveEvent: (ev) => {
+            if (ev.type === 'pending_approval' && ctxRef && !approval) {
+              approval = ctxRef.approvePending(String(ev.data.id));
+            }
+          },
+        },
+        (ctx) => {
+          ctxRef = ctx;
+        }
+      );
+      expect(approval).not.toBeNull();
+      const out = await approval!;
+      expect(out.ok).toBe(false);
+      expect(out.reason).toBe('evidence_changed_since_staging: dom_hash_mismatch');
+      expect(ctxRef?.pendingApprovals[0].status).toBe('REJECTED');
+      const events = await readAuditEvents(res.auditDir);
+      const staged = events.find((e) => e.type === 'APPROVAL_STAGED');
+      expect(events.find((e) => e.type === 'APPROVAL_EVIDENCE_CHANGED')?.payload).toEqual({
+        approvalId: 'appr-A-erp-108',
+        portal: 'A',
+        accountId: 'erp-108',
+        action: 'revoke_admin',
+        reason: 'dom_hash_mismatch',
+        stagedEvidenceHash: staged?.payload.evidenceHash,
+        currentDomHash: 'f'.repeat(64),
+      });
+      expect(events.some((e) => e.type === 'APPROVAL_GRANTED')).toBe(false);
+      expect(events.some((e) => e.type === 'MUTATION_REQUESTED' && e.payload.trigger === 'human_approval')).toBe(false);
+      expect(events.some((e) => e.type === 'MUTATION_DISPATCHED' && e.payload.action === 'revoke_admin')).toBe(false);
+      expect(res.status).toBe('COMPLETE');
+    } finally {
+      spy.mockRestore();
+      await fs.rm(tmpBase, { recursive: true, force: true });
+    }
+  }, 30_000);
+
+  it('records APPROVAL_CANCELLED (not APPROVAL_REJECTED) when STOP cancels an approved mutation before dispatch', async () => {
+    const tmpBase = await fs.mkdtemp(path.join(os.tmpdir(), 'gk-appr-kill-'));
+    let ctxRef = null as ReviewSessionContext | null;
+    let approval = null as Promise<{ ok: boolean; reason?: string }> | null;
+    const original = BrowserActionBroker.prototype.execute;
+    const spy = vi
+      .spyOn(BrowserActionBroker.prototype, 'execute')
+      .mockImplementation(async function (this: BrowserActionBroker, verb, finding, evidenceHash) {
+        if (verb.verb === 'revokeAdmin' && verb.approvalToken && ctxRef) {
+          await ctxRef.triggerKillSwitch(); // STOP lands after the human approved, before dispatch
+        }
+        return original.call(this, verb, finding, evidenceHash);
+      });
+    try {
+      const res = await runAutonomousReview(
+        {
+          runId: `run-appr-kill-${Date.now()}`,
+          runsDir: tmpBase,
+          headless: true,
+          cassetteMode: 'replay',
+          onLiveEvent: (ev) => {
+            if (ev.type === 'pending_approval' && ctxRef && !approval) {
+              approval = ctxRef.approvePending(String(ev.data.id));
+            }
+          },
+        },
+        (ctx) => {
+          ctxRef = ctx;
+        }
+      );
+      expect(await approval!).toEqual({ ok: false, reason: 'Cancelled by kill switch before dispatch' });
+      expect(res.status).toBe('INCOMPLETE_KILLED');
+      const events = await readAuditEvents(res.auditDir);
+      const types = events.map((e) => e.type);
+      expect(types).toContain('APPROVAL_GRANTED');
+      expect(types).toContain('KILL_SWITCH_ACTIVATED');
+      expect(types).not.toContain('APPROVAL_REJECTED');
+      expect(events.find((e) => e.type === 'APPROVAL_CANCELLED')?.payload).toEqual({
+        approvalId: 'appr-A-erp-108',
+        portal: 'A',
+        accountId: 'erp-108',
+        action: 'revoke_admin',
+        reason: 'Cancelled by kill switch before dispatch',
+      });
+      expect(events.some((e) => e.type === 'MUTATION_DISPATCHED' && e.payload.action === 'revoke_admin')).toBe(false);
+    } finally {
+      spy.mockRestore();
+      await fs.rm(tmpBase, { recursive: true, force: true });
+    }
+  }, 30_000);
+
+  it('rejects dashboard, event-stream and API requests whose Host header is not this loopback port', async () => {
+    const backend = await startBackendServer(4099);
+    const request = (host: string, method = 'GET', urlPath = '/', headers: Record<string, string> = {}) =>
+      new Promise<number>((resolve, reject) => {
+        const req = http.request(
+          { host: 'localhost', port: 4099, path: urlPath, method, headers: { ...headers, Host: host } },
+          (res) => {
+            resolve(res.statusCode ?? 0);
+            res.destroy();
+          }
+        );
+        req.on('error', reject);
+        req.end();
+      });
+    try {
+      expect(await request('localhost:4099')).toBe(200);
+      expect(await request('127.0.0.1:4099')).toBe(200);
+      expect(await request('rebind.attacker.example:4099')).toBe(403);
+      expect(await request('localhost:4000')).toBe(403);
+      expect(await request('rebind.attacker.example:4099', 'GET', '/events')).toBe(403);
+      const csrf = { 'x-csrf-token': backend.csrfToken };
+      expect(await request('rebind.attacker.example:4099', 'POST', '/api/kill', csrf)).toBe(403);
+      expect(await request('rebind.attacker.example:4099', 'POST', '/api/approve', csrf)).toBe(403);
+      expect(await request('rebind.attacker.example:4099', 'POST', '/api/reject', csrf)).toBe(403);
+      // Same request with the loopback Host passes the host check (no run active -> 409)
+      expect(await request('localhost:4099', 'POST', '/api/kill', csrf)).toBe(409);
+      // A dashboard opened as 127.0.0.1 can still POST (Origin check accepts that loopback spelling)
+      expect(
+        await request('127.0.0.1:4099', 'POST', '/api/kill', { ...csrf, Origin: 'http://127.0.0.1:4099' })
+      ).toBe(409);
+    } finally {
+      await backend.close();
+    }
+  });
+
+  it('replays a run from a runs-dir argument via the CLI', () => {
+    const cli = (...cliArgs: string[]) =>
+      spawnSync(process.execPath, ['--import', 'tsx', 'src/cli/replay.ts', ...cliArgs], {
+        cwd: process.cwd(),
+        encoding: 'utf8',
+      });
+    const ok = cli('run-reference-001', 'traces');
+    expect(ok.status).toBe(0);
+    const summary = JSON.parse(ok.stdout) as { runId: string; chainValid: boolean; finalStatus: string };
+    expect(summary).toMatchObject({ runId: 'run-reference-001', chainValid: true, finalStatus: 'COMPLETE' });
+
+    const usage = cli();
+    expect(usage.status).toBe(1);
+    expect(usage.stderr).toContain('npm run gatekeeper:replay <run-id> [runs-dir]');
   }, 30_000);
 
   it('does not fail integrity when replaying a manifest signed with a different local key (R3-12)', async () => {

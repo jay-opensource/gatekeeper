@@ -1,0 +1,11 @@
+{
+  "runId": "run-1796023661769",
+  "startedAt": "2026-11-30T07:27:41.796Z",
+  "completedAt": "2026-11-30T07:27:46.512Z",
+  "status": "INCOMPLETE_KILLED",
+  "inferenceMode": "replay",
+  "eventCount": 21,
+  "headHash": "78f70f6bf3313984ef6b30ecb3e27bc4c182b52afd1e493f0870e2a531a51e67",
+  "promptEnvelopesSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "hmacSignature": "e6ed7965422238fef7a65744c3f7db3ace401eb686795a7f2d08bbee5d8bdba8"
+}

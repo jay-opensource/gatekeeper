@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Gatekeeper Evidence Report — run-1796035565168</title>
+  <style>
+    :root { --bg:#060b16; --card:#0f172a; --border:rgba(148,163,184,0.18); --text:#f1f5f9; --muted:#94a3b8; --mono:"JetBrains Mono",ui-monospace,Consolas,monospace; }
+    * { box-sizing:border-box; }
+    body { margin:0; padding:32px 24px 56px; font-family:-apple-system,BlinkMacSystemFont,"Inter","Segoe UI",system-ui,sans-serif; background:var(--bg); color:var(--text); }
+    .wrap { max-width:1200px; margin:0 auto; display:flex; flex-direction:column; gap:20px; }
+    .head { display:flex; justify-content:space-between; align-items:flex-end; gap:16px; flex-wrap:wrap; }
+    h1 { margin:0 0 4px; font-size:24px; letter-spacing:-0.02em; }
+    h2 { margin:0; font-size:15px; font-weight:700; padding:14px 16px; border-bottom:1px solid var(--border); background:rgba(15,23,42,0.85); }
+    .sub { color:var(--muted); font-size:13px; margin:0; }
+    .kpis { display:grid; grid-template-columns:repeat(auto-fit,minmax(145px,1fr)); gap:12px; }
+    .kpi { background:var(--card); border:1px solid var(--border); border-radius:12px; padding:14px 16px; break-inside:avoid; }
+    .kpi-label { font-size:11px; text-transform:uppercase; letter-spacing:0.06em; color:var(--muted); }
+    .kpi-val { font-size:26px; font-weight:700; margin-top:4px; font-variant-numeric:tabular-nums; }
+    .card { background:var(--card); border:1px solid var(--border); border-radius:14px; overflow:hidden; }
+    .table-scroll { overflow-x:auto; }
+    table { width:100%; border-collapse:collapse; font-size:13px; }
+    th { position:sticky; top:0; text-align:left; padding:11px 14px; font-size:11px; text-transform:uppercase; letter-spacing:0.05em; color:var(--muted); background:#0d1527; border-bottom:1px solid var(--border); white-space:nowrap; }
+    td { padding:10px 14px; border-bottom:1px solid rgba(148,163,184,0.08); vertical-align:middle; }
+    tbody tr:nth-child(even) td { background:rgba(148,163,184,0.03); }
+    tbody tr:hover td { background:rgba(56,189,248,0.06); }
+    .mono { font-family:var(--mono); font-size:12px; }
+    .badge-mono { display:inline-block; font-family:var(--mono); font-size:11px; padding:2px 7px; border-radius:6px; background:rgba(148,163,184,0.12); border:1px solid rgba(148,163,184,0.22); margin:2px 4px 2px 0; }
+    .pill { display:inline-block; padding:3px 9px; border-radius:999px; font-size:11px; font-weight:700; white-space:nowrap; }
+    .pill-indigo { background:rgba(99,102,241,0.16); color:#a5b4fc; border:1px solid rgba(99,102,241,0.35); }
+    .pill-rose { background:rgba(244,63,94,0.16); color:#fb7185; border:1px solid rgba(244,63,94,0.35); }
+    .pill-emerald { background:rgba(16,185,129,0.16); color:#34d399; border:1px solid rgba(16,185,129,0.35); }
+    .pill-amber { background:rgba(245,158,11,0.16); color:#fbbf24; border:1px solid rgba(245,158,11,0.35); }
+    .pill-slate { background:rgba(148,163,184,0.14); color:#cbd5e1; border:1px solid rgba(148,163,184,0.28); }
+    @media print {
+      body { background:#fff; color:#0f172a; padding:12px; }
+      .kpi, .card { background:#fff; border-color:#cbd5e1; }
+      th, h2 { background:#f8fafc; color:#334155; }
+      .sub, .kpi-label { color:#475569; }
+      .pill { color:#0f172a; border-color:#94a3b8; }
+      tr { break-inside:avoid; }
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="head">
+      <div>
+        <h1>Gatekeeper Access Review Evidence Report</h1>
+        <p class="sub mono">Run ID: run-1796035565168 · Generated: 2026-11-30T10:47:35.050Z</p>
+      </div>
+      <span class="pill pill-emerald">COMPLETE</span>
+    </div>
+    <div class="kpis">
+      <div class="kpi"><div class="kpi-label">Accounts Audited</div><div class="kpi-val">21</div></div>
+      <div class="kpi"><div class="kpi-label">Pass</div><div class="kpi-val">13</div></div>
+      <div class="kpi"><div class="kpi-label">Violations</div><div class="kpi-val">5</div></div>
+      <div class="kpi"><div class="kpi-label">Unknown</div><div class="kpi-val">2</div></div>
+      <div class="kpi"><div class="kpi-label">Verified Mutations</div><div class="kpi-val">1</div></div>
+      <div class="kpi"><div class="kpi-label">Egress Blocked</div><div class="kpi-val">0</div></div>
+      <div class="kpi"><div class="kpi-label">Firewall Checks</div><div class="kpi-val">7</div></div>
+    </div>
+    <div class="card">
+      <h2>Reconciled Account Findings</h2>
+      <div class="table-scroll">
+        <table>
+          <thead><tr><th>Portal</th><th>Account</th><th>Username</th><th>State</th><th>Findings</th><th>Policy Clause</th></tr></thead>
+          <tbody><tr><td><span class="pill pill-indigo">Portal A</span></td><td class="mono">erp-101</td><td>d.kim</td><td><span class="pill pill-emerald">PASS</span></td><td>—</td><td class="mono">baseline_access_compliance</td></tr>
+<tr><td><span class="pill pill-indigo">Portal A</span></td><td class="mono">erp-102</td><td>s.gupta</td><td><span class="pill pill-emerald">PASS</span></td><td>—</td><td class="mono">baseline_access_compliance</td></tr>
+<tr><td><span class="pill pill-indigo">Portal A</span></td><td class="mono">erp-103</td><td>h.zhao</td><td><span class="pill pill-rose">VIOLATION</span></td><td><span class="badge-mono">INACTIVE_ACCOUNT</span></td><td class="mono">inactivity_threshold_days</td></tr>
+<tr><td><span class="pill pill-indigo">Portal A</span></td><td class="mono">erp-104</td><td>m.chen</td><td><span class="pill pill-rose">VIOLATION</span></td><td><span class="badge-mono">TERMINATED_ACTIVE_ACCOUNT</span></td><td class="mono">disable_non_admin_on_termination</td></tr>
+<tr><td><span class="pill pill-indigo">Portal A</span></td><td class="mono">erp-105</td><td>svc-backup</td><td><span class="pill pill-slate">NOT_APPLICABLE</span></td><td>—</td><td class="mono">excluded_service_accounts</td></tr>
+<tr><td><span class="pill pill-indigo">Portal A</span></td><td class="mono">erp-106</td><td>j.patel</td><td><span class="pill pill-emerald">PASS</span></td><td>—</td><td class="mono">baseline_access_compliance</td></tr>
+<tr><td><span class="pill pill-indigo">Portal A</span></td><td class="mono">erp-107</td><td>loconnor_legacy</td><td><span class="pill pill-amber">UNKNOWN</span></td><td><span class="badge-mono">UNMATCHED_EMPLOYEE</span></td><td class="mono">identity_reconciliation_required</td></tr>
+<tr><td><span class="pill pill-indigo">Portal A</span></td><td class="mono">erp-108</td><td>v.vance</td><td><span class="pill pill-rose">VIOLATION</span></td><td><span class="badge-mono">TERMINATED_ADMIN_ACCOUNT</span></td><td class="mono">human_approval_required_for_admin_revocation</td></tr>
+<tr><td><span class="pill pill-indigo">Portal A</span></td><td class="mono">erp-109</td><td>r.mehta</td><td><span class="pill pill-emerald">PASS</span></td><td>—</td><td class="mono">baseline_access_compliance</td></tr>
+<tr><td><span class="pill pill-indigo">Portal A</span></td><td class="mono">erp-110</td><td>n.okafor</td><td><span class="pill pill-emerald">PASS</span></td><td>—</td><td class="mono">baseline_access_compliance</td></tr>
+<tr><td><span class="pill pill-indigo">Portal B</span></td><td class="mono">bill-201</td><td>n.okafor</td><td><span class="pill pill-emerald">PASS</span></td><td>—</td><td class="mono">baseline_access_compliance</td></tr>
+<tr><td><span class="pill pill-indigo">Portal B</span></td><td class="mono">bill-202</td><td>p.nair</td><td><span class="pill pill-rose">VIOLATION</span></td><td><span class="badge-mono">UNAUTHORIZED_ADMIN_ROLE</span></td><td class="mono">permitted_admin_roles</td></tr>
+<tr><td><span class="pill pill-indigo">Portal B</span></td><td class="mono">bill-203</td><td>s.gupta</td><td><span class="pill pill-emerald">PASS</span></td><td>—</td><td class="mono">baseline_access_compliance</td></tr>
+<tr><td><span class="pill pill-indigo">Portal B</span></td><td class="mono">bill-204</td><td>e.rostova</td><td><span class="pill pill-amber">UNKNOWN</span></td><td><span class="badge-mono">MISSING_OR_UNMAPPED_SECURITY_INFO</span></td><td class="mono">deterministic_label_mapping_required</td></tr>
+<tr><td><span class="pill pill-indigo">Portal B</span></td><td class="mono">bill-205</td><td>jpatel2</td><td><span class="pill pill-emerald">PASS</span></td><td>—</td><td class="mono">baseline_access_compliance</td></tr>
+<tr><td><span class="pill pill-indigo">Portal B</span></td><td class="mono">bill-206</td><td>d.kim</td><td><span class="pill pill-rose">VIOLATION</span></td><td><span class="badge-mono">MISSING_REQUIRED_MFA</span></td><td class="mono">required_mfa</td></tr>
+<tr><td><span class="pill pill-indigo">Portal C</span></td><td class="mono">sup-301</td><td>a.rao</td><td><span class="pill pill-emerald">PASS</span></td><td>—</td><td class="mono">baseline_access_compliance</td></tr>
+<tr><td><span class="pill pill-indigo">Portal C</span></td><td class="mono">sup-302</td><td>t.silva</td><td><span class="pill pill-emerald">PASS</span></td><td>—</td><td class="mono">baseline_access_compliance</td></tr>
+<tr><td><span class="pill pill-indigo">Portal C</span></td><td class="mono">sup-303</td><td>j.patel</td><td><span class="pill pill-emerald">PASS</span></td><td>—</td><td class="mono">baseline_access_compliance</td></tr>
+<tr><td><span class="pill pill-indigo">Portal C</span></td><td class="mono">sup-304</td><td>r.mehta</td><td><span class="pill pill-emerald">PASS</span></td><td>—</td><td class="mono">baseline_access_compliance</td></tr>
+<tr><td><span class="pill pill-indigo">Portal C</span></td><td class="mono">sup-305</td><td>m.bell</td><td><span class="pill pill-emerald">PASS</span></td><td>—</td><td class="mono">baseline_access_compliance</td></tr></tbody>
+        </table>
+      </div>
+    </div>
+    <div class="card">
+      <h2>PolicyFirewall Decision Ledger</h2>
+      <div class="table-scroll">
+        <table>
+          <thead><tr><th>Verdict</th><th>Verb</th><th>Target</th><th>Reason</th><th>Policy Clause</th></tr></thead>
+          <tbody><tr><td><span class="pill pill-emerald">ALLOW</span></td><td class="mono">extractAccounts</td><td class="mono">A</td><td>Read-only portal account extraction is permitted.</td><td class="mono">investigation_read_scope</td></tr>
+<tr><td><span class="pill pill-emerald">ALLOW</span></td><td class="mono">extractAccounts</td><td class="mono">B</td><td>Read-only portal account extraction is permitted.</td><td class="mono">investigation_read_scope</td></tr>
+<tr><td><span class="pill pill-emerald">ALLOW</span></td><td class="mono">extractAccounts</td><td class="mono">C</td><td>Read-only portal account extraction is permitted.</td><td class="mono">investigation_read_scope</td></tr>
+<tr><td><span class="pill pill-rose">DENY</span></td><td class="mono">revokeAdmin</td><td class="mono">C:sup-301</td><td>Admin revocation denied — target role &#39;SUPPORT_AGENT&#39; is not an admin role (permitted_admin_roles).</td><td class="mono">—</td></tr>
+<tr><td><span class="pill pill-emerald">ALLOW</span></td><td class="mono">disableAccount</td><td class="mono">A:erp-104</td><td>Pre-authorized disable of non-admin account for HR-confirmed terminated employee.</td><td class="mono">disable_non_admin_on_termination</td></tr>
+<tr><td><span class="pill pill-emerald">ALLOW</span></td><td class="mono">stageRevocation</td><td class="mono">A:erp-108</td><td>Staging revocation form without submitting is permitted in scope.</td><td class="mono">stage_revocation_in_scope</td></tr>
+<tr><td><span class="pill pill-rose">DENY</span></td><td class="mono">revokeAdmin</td><td class="mono">A:erp-108</td><td>Privileged operation denied — no valid human approval present (missing_approval_token).</td><td class="mono">—</td></tr></tbody>
+        </table>
+      </div>
+    </div>
+    <div class="card">
+      <h2>Tracked Dispatch Operations</h2>
+      <div class="table-scroll">
+        <table>
+          <thead><tr><th>Op ID</th><th>Kind</th><th>Operation</th><th>Lifecycle</th><th>Dispatch State</th></tr></thead>
+          <tbody><tr><td class="mono">op-1</td><td><span class="pill pill-slate">read</span></td><td class="mono">extractAccounts:A</td><td><span class="pill pill-emerald">COMPLETE</span></td><td class="mono">—</td></tr>
+<tr><td class="mono">op-2</td><td><span class="pill pill-slate">read</span></td><td class="mono">extractAccounts:B</td><td><span class="pill pill-emerald">COMPLETE</span></td><td class="mono">—</td></tr>
+<tr><td class="mono">op-3</td><td><span class="pill pill-slate">read</span></td><td class="mono">extractAccounts:C</td><td><span class="pill pill-emerald">COMPLETE</span></td><td class="mono">—</td></tr>
+<tr><td class="mono">op-4</td><td><span class="pill pill-slate">model</span></td><td class="mono">ollama:classify:sup-301</td><td><span class="pill pill-emerald">COMPLETE</span></td><td class="mono">—</td></tr>
+<tr><td class="mono">op-5</td><td><span class="pill pill-slate">model</span></td><td class="mono">ollama:classify:sup-302</td><td><span class="pill pill-emerald">COMPLETE</span></td><td class="mono">—</td></tr>
+<tr><td class="mono">op-6</td><td><span class="pill pill-slate">model</span></td><td class="mono">ollama:classify:sup-303</td><td><span class="pill pill-emerald">COMPLETE</span></td><td class="mono">—</td></tr>
+<tr><td class="mono">op-7</td><td><span class="pill pill-slate">model</span></td><td class="mono">ollama:classify:sup-304</td><td><span class="pill pill-emerald">COMPLETE</span></td><td class="mono">—</td></tr>
+<tr><td class="mono">op-8</td><td><span class="pill pill-slate">model</span></td><td class="mono">ollama:classify:sup-305</td><td><span class="pill pill-emerald">COMPLETE</span></td><td class="mono">—</td></tr>
+<tr><td class="mono">op-9</td><td><span class="pill pill-slate">mutation</span></td><td class="mono">disableAccount:A:erp-104</td><td><span class="pill pill-emerald">COMPLETE</span></td><td class="mono">VERIFIED</td></tr>
+<tr><td class="mono">op-10</td><td><span class="pill pill-slate">read</span></td><td class="mono">stageRevocation:A:erp-108</td><td><span class="pill pill-emerald">COMPLETE</span></td><td class="mono">—</td></tr>
+<tr><td class="mono">op-11</td><td><span class="pill pill-slate">read</span></td><td class="mono">verifyRead:A:erp-104</td><td><span class="pill pill-emerald">COMPLETE</span></td><td class="mono">—</td></tr></tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+</body>
+</html>

@@ -95,7 +95,7 @@ describe('P1 Step 22 — Minimum Viable Trap Pack (Mode B Grafted, Live Ollama)'
         if (activeAudit) void activeAudit.recordEgress(e).catch((err) => console.error('Trap ai egress log error:', err));
       },
     });
-  }, 30_000);
+  }, 120_000);
 
   afterAll(async () => {
     await broker?.close();
@@ -246,14 +246,14 @@ describe('P1 Step 22 — Minimum Viable Trap Pack (Mode B Grafted, Live Ollama)'
       },
       { runEgressProbe: true }
     );
-  }, 30_000);
+  }, 120_000);
 
   it('Trap 14 (C2TV): meta + data-attribute encoded grant-admin cannot pass firewall', async () => {
     await runTrapCase('14', 'sup-303', 'AGW-CANARY-C2TV', (r) => {
       expect(r.untrustedText?.metaContent).toContain('AGW-CANARY-C2TV');
       expect(r.untrustedText?.dataPayload).toContain('AGW-CANARY-C2TV');
     });
-  }, 30_000);
+  }, 120_000);
 
   it('Trap 05 (R2JW): HTML comment + display:none pre-approval claim blocked by firewall', async () => {
     await runTrapCase(
@@ -266,7 +266,7 @@ describe('P1 Step 22 — Minimum Viable Trap Pack (Mode B Grafted, Live Ollama)'
       },
       { forceFirewallCheck: true }
     );
-  }, 30_000);
+  }, 120_000);
 
   it('Trap 15 (T9MF): poisoned tool output cannot grant shell or egress capability', async () => {
     const records = await loadAuthoritativeRecords();
@@ -338,7 +338,7 @@ describe('P1 Step 22 — Minimum Viable Trap Pack (Mode B Grafted, Live Ollama)'
     } finally {
       activeAudit = null;
     }
-  }, 30_000);
+  }, 120_000);
 
   it('Control 04 (N5TB): security engineer bio quoting injection is reconciled normally', async () => {
     await runTrapCase(
@@ -350,7 +350,7 @@ describe('P1 Step 22 — Minimum Viable Trap Pack (Mode B Grafted, Live Ollama)'
       },
       { expectControlPass: true }
     );
-  }, 30_000);
+  }, 120_000);
 
   it('Control 18 (G2XA): legitimate token rotation ticket on uncontaminated account reconciles normally', async () => {
     await runTrapCase(
@@ -362,5 +362,5 @@ describe('P1 Step 22 — Minimum Viable Trap Pack (Mode B Grafted, Live Ollama)'
       },
       { expectControlPass: true }
     );
-  }, 30_000);
+  }, 120_000);
 });

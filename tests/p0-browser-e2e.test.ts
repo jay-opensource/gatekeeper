@@ -1,4 +1,8 @@
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import type http from 'node:http';
+import express from 'express';
+import { chromium, type Browser, type Page } from 'playwright';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { extractPortalA, extractPortalB, extractPortalC, MAX_DIRECTORY_PAGES } from '../src/adapters/portalAdapters.js';
 import { BrowserActionBroker } from '../src/broker/browserBroker.js';
 import { PORTAL_ORIGINS } from '../src/config/origins.js';
 import { normaliseAccount } from '../src/core/normalise.js';
@@ -98,6 +102,20 @@ describe('P0 Browser Broker, Portals, Egress, and Mutations E2E', () => {
     expect(stageRes.decision.allowed).toBe(true);
     expect(stageRes.executed).toBe(true);
 
+    // The staged DOM hash is stable for an unchanged account (no CSRF token/nonce in the hashed text),
+    // which is what lets approval time re-stage and compare it.
+    const restageRes = await broker.execute(
+      {
+        verb: 'stageRevocation',
+        portal: 'A',
+        accountId: 'erp-108',
+        reason: 'Different reason text does not change the hashed page text',
+      },
+      vanceFinding
+    );
+    expect(restageRes.beforeDomHash).toMatch(/^[a-f0-9]{64}$/);
+    expect(restageRes.beforeDomHash).toBe(stageRes.beforeDomHash);
+
     const revokeRes = await broker.execute(
       {
         verb: 'revokeAdmin',
@@ -174,4 +192,130 @@ describe('P0 Browser Broker, Portals, Egress, and Mutations E2E', () => {
     });
     expect(replayRes.status).toBe(403);
   }, 45_000);
+});
+
+// Fake portals on the real portal ports (the suite above has closed its servers by now) to drive
+// session-loss and pagination edge cases through the real adapters.
+describe('P0 Portal adapters: session loss and pagination guards', () => {
+  let browser: Browser;
+  let page: Page;
+  let server: http.Server | null = null;
+
+  const loginForm = '<!doctype html><form method="POST" action="/login"><button type="submit">Sign In</button></form>';
+
+  async function serve(port: number, setup: (app: express.Express) => void): Promise<void> {
+    const app = express();
+    setup(app);
+    server = await new Promise<http.Server>((resolve, reject) => {
+      const s = app.listen(port, 'localhost', () => resolve(s));
+      s.on('error', reject);
+    });
+  }
+
+  beforeAll(async () => {
+    browser = await chromium.launch({ headless: true });
+  }, 30_000);
+
+  beforeEach(async () => {
+    page = await (await browser.newContext()).newPage();
+  });
+
+  afterEach(async () => {
+    await page?.context().close();
+    if (server) {
+      const s = server;
+      server = null;
+      await new Promise<void>((resolve) => s.close(() => resolve()));
+    }
+  });
+
+  afterAll(async () => {
+    await browser?.close();
+  });
+
+  const portPortalA = Number(new URL(PORTAL_ORIGINS.A).port);
+  const portPortalB = Number(new URL(PORTAL_ORIGINS.B).port);
+  const portPortalC = Number(new URL(PORTAL_ORIGINS.C).port);
+
+  it('Portal A: throws instead of truncating when still on /login after the single re-login', async () => {
+    await serve(portPortalA, (app) => {
+      app.get('/login', (_req, res) => res.send(loginForm));
+      app.post('/login', (_req, res) => res.redirect(302, '/users?page=1'));
+      app.get('/users', (req, res) => {
+        if (Number(req.query.page) >= 2) {
+          res.redirect(302, '/login?reason=session_timeout');
+          return;
+        }
+        res.send(
+          '<table data-testid="erp-users-table"><tbody></tbody></table><a href="/users?page=2" data-testid="next-page">Next</a>'
+        );
+      });
+    });
+    const recovered: string[] = [];
+    await expect(extractPortalA(page, { onTimeoutRecovered: (p) => recovered.push(p) })).rejects.toThrow(
+      /Portal A: session could not be re-established at \/users\?page=2/
+    );
+    expect(recovered).toEqual(['A']);
+  }, 30_000);
+
+  it('Portal A: stops a pagination loop after the max-page guard', async () => {
+    let lastPage = 0;
+    await serve(portPortalA, (app) => {
+      app.get('/login', (_req, res) => res.send(loginForm));
+      app.post('/login', (_req, res) => res.redirect(302, '/users?page=1'));
+      app.get('/users', (req, res) => {
+        lastPage = Number(req.query.page);
+        res.send(
+          `<table data-testid="erp-users-table"><tbody></tbody></table><a href="/users?page=${lastPage + 1}" data-testid="next-page">Next</a>`
+        );
+      });
+    });
+    await expect(extractPortalA(page)).rejects.toThrow(
+      new RegExp(`pagination exceeded ${MAX_DIRECTORY_PAGES} pages`)
+    );
+    expect(lastPage).toBe(MAX_DIRECTORY_PAGES);
+  }, 60_000);
+
+  it('Portal B: detects a /login redirect, re-logs in once and still returns every row', async () => {
+    let expiredOnce = false;
+    await serve(portPortalB, (app) => {
+      app.get('/login', (_req, res) => res.send(loginForm));
+      app.post('/login', (_req, res) => res.redirect(302, '/console'));
+      app.get('/console', (_req, res) =>
+        res.send('<a href="/console/billing-users" data-testid="nav-billing-users">Billing Users</a>')
+      );
+      app.get('/console/billing-users', (_req, res) => {
+        if (!expiredOnce) {
+          expiredOnce = true;
+          res.redirect(302, '/login?reason=session_timeout');
+          return;
+        }
+        res.send(`<table data-testid="billing-users-table"><tbody>
+          <tr><td class="col-id">bill-901</td><td class="col-handle">x.user</td><td class="col-email">x.user@acme.test</td>
+          <td class="col-name">X User</td><td class="col-state">Active</td><td class="col-entitlement">Billing Viewer</td>
+          <td class="col-mfa">Enforced</td><td class="col-last-seen">2026-11-28</td></tr></tbody></table>`);
+      });
+    });
+    const recovered: string[] = [];
+    const rows = await extractPortalB(page, { onTimeoutRecovered: (p) => recovered.push(p) });
+    expect(rows.map((r) => r.accountId)).toEqual(['bill-901']);
+    expect(recovered).toEqual(['B']);
+  }, 30_000);
+
+  it('Portal C: throws when a profile page keeps redirecting to /login', async () => {
+    await serve(portPortalC, (app) => {
+      app.get('/login', (_req, res) => res.send(loginForm));
+      app.post('/login', (_req, res) => res.redirect(302, '/directory'));
+      app.get('/directory', (_req, res) =>
+        res.send(`<table data-testid="support-users-table"><tbody>
+          <tr><td class="col-id">sup-901</td><td class="col-username">y.user</td><td class="col-email">y.user@acme.test</td>
+          <td class="col-name">Y User</td><td class="col-status">Provisioned</td><td class="col-role">Support Agent</td>
+          <td class="col-mfa">Enforced</td><td class="col-last-login">2026-11-28</td></tr></tbody></table>`)
+      );
+      app.get('/profiles/:id', (_req, res) => res.redirect(302, '/login?reason=session_timeout'));
+    });
+    await expect(extractPortalC(page)).rejects.toThrow(
+      /Portal C: session could not be re-established at \/profiles\/sup-901/
+    );
+  }, 30_000);
 });

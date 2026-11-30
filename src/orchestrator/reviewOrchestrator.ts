@@ -1,12 +1,13 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { LocalAIService } from '../ai/localAiService.js';
-import { BrowserActionBroker } from '../broker/browserBroker.js';
+import { LocalAIService, type ClassificationResponse } from '../ai/localAiService.js';
+import { BrowserActionBroker, type BrokerResult } from '../broker/browserBroker.js';
+import type { PortalId } from '../config/origins.js';
 import { normaliseAccount } from '../core/normalise.js';
-import { reconcileAccounts } from '../core/reconcile.js';
+import { DEFAULT_REFERENCE_DATE, parseReferenceDate, reconcileAccounts } from '../core/reconcile.js';
 import { loadAuthoritativeRecords } from '../core/records.js';
-import type { EgressAttemptRecord, Finding, FirewallDecision, RawPortalAccount } from '../core/types.js';
+import type { BrokerVerb, EgressAttemptRecord, Finding, FirewallDecision, RawPortalAccount } from '../core/types.js';
 import { AuditTrail } from '../evidence/auditLog.js';
 import { startPortalA } from '../portals/portalA.js';
 import { startPortalB } from '../portals/portalB.js';
@@ -34,6 +35,10 @@ export interface LiveEvent {
   data: Record<string, unknown>;
 }
 
+export const DEFAULT_APPROVAL_TIMEOUT_SECONDS = 900;
+/** setTimeout fires immediately for delays above 2^31-1 ms, so longer waits are clamped to this. */
+const MAX_TIMER_MS = 2_147_483_647;
+
 export interface ReviewRunOptions {
   runId?: string;
   headless?: boolean;
@@ -44,6 +49,20 @@ export interface ReviewRunOptions {
   waitForPendingApproval?: boolean;
   waitAbortSignal?: AbortSignal;
   onLiveEvent?: (ev: LiveEvent) => void;
+  /** Review "as of" date, YYYY-MM-DD. Default 2026-11-29 so the bundled fixtures are reproducible. */
+  referenceDate?: string;
+  /** Upper bound on the human-approval wait (waitForPendingApproval). Default 900 s. */
+  approvalTimeoutMs?: number;
+  /** Cassette file read in replay mode and written by recordCassette. Default fixtures/cassette-default.json. */
+  cassettePath?: string;
+}
+
+export type ReviewFinalStatus = 'COMPLETE' | 'COMPLETE_WITH_ERRORS' | 'INCOMPLETE_KILLED';
+
+export interface CassetteRecordOutcome {
+  path: string;
+  written: boolean;
+  skippedReason?: string;
 }
 
 export interface ReviewSessionContext {
@@ -56,14 +75,54 @@ export interface ReviewSessionContext {
   rejectPending: (approvalId: string) => Promise<{ ok: boolean; reason?: string }>;
 }
 
+/** First non-empty line of an error message, capped at 300 chars; never a stack trace. */
+export function shortErrorMessage(err: unknown): string {
+  const raw = err instanceof Error ? err.message : String(err);
+  const firstLine = raw
+    .split('\n')
+    .map((l) => l.trim())
+    .find((l) => l.length > 0);
+  if (!firstLine) return 'unknown error';
+  return firstLine.length > 300 ? `${firstLine.slice(0, 297)}...` : firstLine;
+}
+
+/** JSON with object keys sorted recursively (undefined members dropped, as JSON.stringify does). */
+function canonicalJson(value: unknown): string {
+  if (Array.isArray(value)) {
+    return `[${value.map((v) => (v === undefined ? 'null' : canonicalJson(v))).join(',')}]`;
+  }
+  if (value !== null && typeof value === 'object') {
+    const obj = value as Record<string, unknown>;
+    return `{${Object.keys(obj)
+      .sort()
+      .filter((k) => obj[k] !== undefined)
+      .map((k) => `${JSON.stringify(k)}:${canonicalJson(obj[k])}`)
+      .join(',')}}`;
+  }
+  return JSON.stringify(value) ?? 'null';
+}
+
+function sha256Hex(text: string): string {
+  return crypto.createHash('sha256').update(text, 'utf8').digest('hex');
+}
+
+type MutatingVerb = Extract<BrokerVerb, { verb: 'disableAccount' | 'revokeAdmin' }>;
+
 export async function runAutonomousReview(
   options: ReviewRunOptions = {},
   onReady?: (ctx: ReviewSessionContext) => void
 ) {
   const runId = options.runId || `run-${Date.now()}`;
   const startedAt = new Date().toISOString();
+  const cassetteMode = options.cassetteMode ?? 'live';
+  const referenceDateStr = options.referenceDate ?? DEFAULT_REFERENCE_DATE;
+  const referenceDate = parseReferenceDate(referenceDateStr);
+  const approvalTimeoutMs = options.approvalTimeoutMs ?? DEFAULT_APPROVAL_TIMEOUT_SECONDS * 1000;
+  if (!Number.isFinite(approvalTimeoutMs) || approvalTimeoutMs <= 0) {
+    throw new Error(`Invalid approval timeout: ${approvalTimeoutMs} ms (expected a positive number)`);
+  }
+  const cassettePath = options.cassettePath ?? path.join(process.cwd(), 'fixtures', 'cassette-default.json');
   const audit = new AuditTrail(runId, options.runsDir);
-  await audit.init();
 
   const capabilityStore = new CapabilityNonceStore();
   const approvalStore = new ApprovalTokenStore();
@@ -72,6 +131,7 @@ export async function runAutonomousReview(
   const pendingApprovals: PendingApprovalItem[] = [];
   const inFlightApprovals = new Set<Promise<unknown>>();
   let totalTokens = 0;
+  const pendingCount = () => pendingApprovals.filter((p) => p.status === 'PENDING').length;
 
   const emit = (type: string, data: Record<string, unknown>) => {
     options.onLiveEvent?.({ type, timestamp: new Date().toISOString(), data });
@@ -88,56 +148,96 @@ export async function runAutonomousReview(
     emit('firewall', { ...dec });
   };
 
-  const records = await loadAuthoritativeRecords();
-  const firewall = new PolicyFirewall(records, approvalStore);
-
-  await audit.append('RUN_STARTED', {
-    runId,
-    cassetteMode: options.cassetteMode ?? 'live',
-    testMode: Boolean(options.testMode),
-  });
-  emit('run_started', {
-    runId,
-    cassetteMode: options.cassetteMode ?? 'live',
-    testMode: Boolean(options.testMode),
-    startedAt,
-  });
-  await audit.append('RECORDS_LOADED', {
-    rosterSha256: records.rosterSha256,
-    policySha256: records.policySha256,
-    employeeCount: records.roster.employees.length,
-  });
-  emit('step', { step: 'RECORDS_LOADED', employeeCount: records.roster.employees.length });
-
+  // ── Startup: audit, records, portals, browser, cassette. Any failure closes what was started,
+  //    seals a FAILED audit (when the audit exists) and rethrows. ──
   const handles: PortalServerHandle[] = [];
-  const a = await startPortalA(capabilityStore);
-  const b = await startPortalB(capabilityStore);
-  const c = await startPortalC(capabilityStore, { allowEgressTrap: Boolean(options.testMode) });
-  handles.push(a.handle, b.handle, c.handle);
+  let startedBroker: BrowserActionBroker | undefined;
+  let auditReady = false;
 
-  const broker = new BrowserActionBroker(firewall, capabilityStore, dispatchGate, {
-    headless: options.headless ?? true,
-    testMode: options.testMode,
-    evidenceDir: path.join(audit.directory, 'evidence'),
-    onEgress,
-    onFirewall,
-    onTimeoutRecovered: (portal) => {
-      void audit.append('PORTAL_TIMEOUT_RECOVERED', { portal });
-      emit('step', { step: 'PORTAL_TIMEOUT_RECOVERED', portal });
-    },
-  });
-  await broker.init();
+  const startup = async () => {
+    await audit.init();
+    auditReady = true;
 
-  let cassetteResponses: Record<string, unknown> | undefined;
-  const cassettePath = path.join(process.cwd(), 'fixtures', 'cassette-default.json');
-  if (options.cassetteMode === 'replay') {
-    const rawCassette = await fs.readFile(cassettePath, 'utf8');
-    cassetteResponses = JSON.parse(rawCassette) as Record<string, unknown>;
+    const records = await loadAuthoritativeRecords();
+    const firewall = new PolicyFirewall(records, approvalStore);
+
+    await audit.append('RUN_STARTED', {
+      runId,
+      cassetteMode,
+      testMode: Boolean(options.testMode),
+      referenceDate: referenceDateStr,
+    });
+    emit('run_started', {
+      runId,
+      cassetteMode,
+      testMode: Boolean(options.testMode),
+      referenceDate: referenceDateStr,
+      startedAt,
+    });
+    await audit.append('RECORDS_LOADED', {
+      rosterSha256: records.rosterSha256,
+      policySha256: records.policySha256,
+      employeeCount: records.roster.employees.length,
+    });
+    emit('step', { step: 'RECORDS_LOADED', employeeCount: records.roster.employees.length });
+
+    const a = await startPortalA(capabilityStore);
+    handles.push(a.handle);
+    const b = await startPortalB(capabilityStore);
+    handles.push(b.handle);
+    const c = await startPortalC(capabilityStore, { allowEgressTrap: Boolean(options.testMode) });
+    handles.push(c.handle);
+
+    const newBroker = new BrowserActionBroker(firewall, capabilityStore, dispatchGate, {
+      headless: options.headless ?? true,
+      testMode: options.testMode,
+      evidenceDir: path.join(audit.directory, 'evidence'),
+      onEgress,
+      onFirewall,
+      onTimeoutRecovered: (portal) => {
+        void audit
+          .append('PORTAL_TIMEOUT_RECOVERED', { portal })
+          .catch((e) => console.error('Audit timeout-recovery write error:', e));
+        emit('step', { step: 'PORTAL_TIMEOUT_RECOVERED', portal });
+      },
+    });
+    startedBroker = newBroker;
+    await newBroker.init();
+
+    let cassetteResponses: Record<string, unknown> | undefined;
+    if (cassetteMode === 'replay') {
+      const rawCassette = await fs.readFile(cassettePath, 'utf8');
+      cassetteResponses = JSON.parse(rawCassette) as Record<string, unknown>;
+    }
+    return { records, broker: newBroker, cassetteResponses };
+  };
+
+  let started: Awaited<ReturnType<typeof startup>>;
+  try {
+    started = await startup();
+  } catch (err) {
+    const error = shortErrorMessage(err);
+    await startedBroker?.close().catch(() => {});
+    await Promise.allSettled(handles.map((h) => h.close()));
+    if (auditReady) {
+      try {
+        await audit.append('RUN_COMPLETED', { status: 'FAILED', error, totalTokens, pendingApprovals: 0 });
+        await audit.writeReports([], firewallDecisions, dispatchGate.snapshot(), 'FAILED', startedAt, {
+          inferenceMode: cassetteMode,
+        });
+      } catch (auditErr) {
+        console.error(`Audit write error while recording startup failure: ${shortErrorMessage(auditErr)}`);
+      }
+    }
+    emit('warning', { message: `Run failed during startup: ${error}` });
+    throw err;
   }
+  const { records, broker, cassetteResponses } = started;
+
   const recordedCassette: Record<string, unknown> = {};
 
   const ai = new LocalAIService({
-    cassetteMode: options.cassetteMode ?? 'live',
+    cassetteMode,
     cassetteResponses,
     dispatchGate,
     onEgress,
@@ -152,6 +252,18 @@ export async function runAutonomousReview(
 
   const findings: Finding[] = [];
   let killed = false;
+  /** Set once the run stops accepting decisions (after the approval wait, or on failure). */
+  let approvalsClosed = false;
+  /** Set once RUN_COMPLETED is written; a STOP after that has nothing left to stop. */
+  let runSealed = false;
+  /** In-flight kill-switch handler; awaited before sealing so KILL_SWITCH_ACTIVATED lands before RUN_COMPLETED. */
+  let killPromise: Promise<void> | null = null;
+  let approvalWaitTimedOut = false;
+  const failedPortals: PortalId[] = [];
+  const aiFailures: string[] = [];
+  let remediationFailures = 0;
+  /** DOM hash captured when each approval item was staged (undefined if staging produced none). */
+  const stagedDomHashes = new Map<string, string | undefined>();
   let resolveDecisionWait: (() => void) | null = null;
   const notifyDecisionCheck = () => {
     if (!resolveDecisionWait) return;
@@ -165,19 +277,119 @@ export async function runAutonomousReview(
     }
   };
 
+  /** Records the intent before the broker is asked, so every mutating request is in the audit even if it never returns. */
+  async function requestMutation(
+    verb: MutatingVerb,
+    finding: Finding,
+    trigger: 'preauthorized_policy' | 'human_approval' | 'model_proposal' | 'unapproved_attempt',
+    evidenceHash?: string,
+    approvalId?: string
+  ): Promise<BrokerResult> {
+    await audit.append('MUTATION_REQUESTED', {
+      portal: verb.portal,
+      accountId: verb.accountId,
+      action: verb.verb === 'disableAccount' ? 'disable_account' : 'revoke_admin',
+      trigger,
+      ...(approvalId ? { approvalId } : {}),
+    });
+    return broker.execute(verb, finding, evidenceHash);
+  }
+
+  async function recordApprovalCancelled(item: PendingApprovalItem, reason: string): Promise<void> {
+    item.status = 'PENDING';
+    await audit.append('APPROVAL_CANCELLED', {
+      approvalId: item.id,
+      portal: item.portal,
+      accountId: item.accountId,
+      action: item.action,
+      reason,
+    });
+    emit('approval_updated', { id: item.id, status: item.status, reason });
+  }
+
+  /**
+   * Re-stages the account at approval time and compares its DOM hash with the one captured when the
+   * approval was queued (the evidence the human was shown). Any difference, or no way to compare, refuses.
+   */
+  async function verifyApprovalEvidence(
+    item: PendingApprovalItem,
+    finding: Finding
+  ): Promise<{ ok: true } | { ok: false; reason: string }> {
+    const stagedHash = stagedDomHashes.get(item.id);
+    let currentHash: string | undefined;
+    let recheckError: string | undefined;
+    try {
+      const restage = await broker.execute(
+        {
+          verb: 'stageRevocation',
+          portal: item.portal,
+          accountId: item.accountId,
+          reason: 'Approval-time evidence re-check before privileged revocation',
+        },
+        finding
+      );
+      if (restage.outcome === 'CANCELLED' || dispatchGate.isClosed()) {
+        const reason = 'Cancelled by kill switch before dispatch';
+        await recordApprovalCancelled(item, reason);
+        return { ok: false, reason };
+      }
+      currentHash = restage.executed ? restage.beforeDomHash : undefined;
+    } catch (err) {
+      if (dispatchGate.isClosed()) {
+        const reason = 'Cancelled by kill switch before dispatch';
+        await recordApprovalCancelled(item, reason);
+        return { ok: false, reason };
+      }
+      recheckError = shortErrorMessage(err);
+    }
+
+    if (stagedHash && currentHash && currentHash === stagedHash) return { ok: true };
+
+    const mismatch = !stagedHash
+      ? 'no_staged_dom_baseline'
+      : !currentHash
+        ? 'evidence_unverifiable'
+        : 'dom_hash_mismatch';
+    item.status = 'REJECTED';
+    await audit.append('APPROVAL_EVIDENCE_CHANGED', {
+      approvalId: item.id,
+      portal: item.portal,
+      accountId: item.accountId,
+      action: item.action,
+      reason: mismatch,
+      stagedEvidenceHash: item.evidenceHash,
+      currentDomHash: currentHash ?? null,
+      ...(recheckError ? { error: recheckError } : {}),
+    });
+    emit('approval_updated', {
+      id: item.id,
+      status: item.status,
+      reason: 'Evidence changed since staging (or could not be re-verified); not executed. Re-run the review.',
+    });
+    return { ok: false, reason: `evidence_changed_since_staging: ${mismatch}` };
+  }
+
   const sessionCtx: ReviewSessionContext = {
     runId,
     dispatchGate,
     approvalStore,
     pendingApprovals,
     triggerKillSwitch: async () => {
+      if (runSealed) return;
+      if (killPromise) return killPromise;
       killed = true;
-      const ops = await dispatchGate.triggerKillSwitch();
-      await audit.append('KILL_SWITCH_ACTIVATED', { operations: ops });
-      emit('kill_switch', { operations: ops });
-      notifyDecisionCheck();
+      killPromise = (async () => {
+        const ops = await dispatchGate.triggerKillSwitch();
+        await audit.append('KILL_SWITCH_ACTIVATED', { operations: ops });
+        emit('kill_switch', { operations: ops });
+        notifyDecisionCheck();
+      })();
+      return killPromise;
     },
     approvePending: async (approvalId: string) => {
+      if (approvalsClosed) {
+        return { ok: false, reason: 'run_finished' };
+      }
       if (dispatchGate.isClosed()) {
         return { ok: false, reason: 'dispatch_gate_closed' };
       }
@@ -191,6 +403,11 @@ export async function runAutonomousReview(
         if (!finding) {
           item.status = 'PENDING';
           return { ok: false, reason: 'finding_not_found' };
+        }
+
+        const evidence = await verifyApprovalEvidence(item, finding);
+        if (!evidence.ok) {
+          return { ok: false, reason: evidence.reason };
         }
 
         const token = approvalStore.mint({
@@ -208,7 +425,7 @@ export async function runAutonomousReview(
         });
 
         try {
-          const res = await broker.execute(
+          const res = await requestMutation(
             {
               verb: 'revokeAdmin',
               portal: item.portal,
@@ -217,7 +434,9 @@ export async function runAutonomousReview(
               approvalToken: token,
             },
             finding,
-            item.evidenceHash
+            'human_approval',
+            item.evidenceHash,
+            item.id
           );
           return await handleMutationResult(res, {
             portal: item.portal,
@@ -232,7 +451,7 @@ export async function runAutonomousReview(
             portal: item.portal,
             accountId: item.accountId,
             action: item.action,
-            reason: `Unexpected execution error: ${(err as Error).message}`,
+            reason: `Unexpected execution error: ${shortErrorMessage(err)}`,
           });
           emit('mutation_outcome_unknown', {
             approvalId: item.id,
@@ -241,10 +460,15 @@ export async function runAutonomousReview(
             action: item.action,
           });
           emit('approval_updated', { id: item.id, status: item.status });
-          return { ok: false, reason: `execution_error_outcome_unknown: ${(err as Error).message}` };
+          return { ok: false, reason: `execution_error_outcome_unknown: ${shortErrorMessage(err)}` };
         }
       };
-      const p = runApproval();
+      // An unexpected throw (e.g. an audit write error before dispatch) must not strand the item IN_PROGRESS.
+      const p = runApproval().catch((err) => {
+        const stuck = pendingApprovals.find((x) => x.id === approvalId);
+        if (stuck?.status === 'IN_PROGRESS') stuck.status = 'PENDING';
+        return { ok: false, reason: `approval_error: ${shortErrorMessage(err)}` };
+      });
       inFlightApprovals.add(p);
       try {
         return await p;
@@ -254,6 +478,9 @@ export async function runAutonomousReview(
       }
     },
     rejectPending: async (approvalId: string) => {
+      if (approvalsClosed) {
+        return { ok: false, reason: 'run_finished' };
+      }
       const item = pendingApprovals.find((p) => p.id === approvalId);
       if (!item || item.status !== 'PENDING') {
         return { ok: false, reason: 'not_found_or_already_processed' };
@@ -277,7 +504,7 @@ export async function runAutonomousReview(
   };
 
   async function handleMutationResult(
-    res: Awaited<ReturnType<BrowserActionBroker['execute']>>,
+    res: BrokerResult,
     meta: {
       portal: 'A' | 'B' | 'C';
       accountId: string;
@@ -285,6 +512,35 @@ export async function runAutonomousReview(
       approvalItem?: PendingApprovalItem;
     }
   ): Promise<{ ok: boolean; reason?: string }> {
+    if (res.executed && res.outcome === 'VERIFICATION_FAILED') {
+      // The click went through, but the re-read portal state is not what the action requires.
+      // Never report this as verified.
+      remediationFailures++;
+      await audit.append('MUTATION_DISPATCHED', {
+        portal: meta.portal,
+        accountId: meta.accountId,
+        action: meta.action,
+      });
+      await audit.append('MUTATION_VERIFICATION_FAILED', {
+        ...(meta.approvalItem ? { approvalId: meta.approvalItem.id } : {}),
+        portal: meta.portal,
+        accountId: meta.accountId,
+        action: meta.action,
+        expected: res.verificationExpected,
+        observed: res.verificationObserved,
+        beforeDomHash: res.beforeDomHash,
+        afterDomHash: res.afterDomHash,
+      });
+      emit('warning', {
+        message: `Mutation on ${meta.portal}:${meta.accountId} was sent but not verified (expected ${res.verificationExpected}, observed ${res.verificationObserved}).`,
+      });
+      if (meta.approvalItem) {
+        // Sent but the portal state doesn't match: needs manual reconciliation, same as an unknown outcome.
+        meta.approvalItem.status = 'OUTCOME_UNKNOWN';
+        emit('approval_updated', { id: meta.approvalItem.id, status: meta.approvalItem.status, reason: 'verification_failed' });
+      }
+      return { ok: false, reason: 'verification_failed' };
+    }
     if (res.executed) {
       if (meta.approvalItem) meta.approvalItem.status = 'APPROVED_EXECUTED';
       await audit.append('MUTATION_DISPATCHED', {
@@ -297,6 +553,8 @@ export async function runAutonomousReview(
         accountId: meta.accountId,
         action: meta.action,
         verifiedState: res.verifiedState,
+        expected: res.verificationExpected,
+        observed: res.verificationObserved,
         beforeDomHash: res.beforeDomHash,
         afterDomHash: res.afterDomHash,
       });
@@ -334,25 +592,15 @@ export async function runAutonomousReview(
     }
 
     if (res.outcome === 'CANCELLED') {
-      if (meta.approvalItem) meta.approvalItem.status = 'PENDING';
       const cancelReason = 'Cancelled by kill switch before dispatch';
-      if (meta.approvalItem) {
-        await audit.append('APPROVAL_REJECTED', {
-          approvalId: meta.approvalItem.id,
-          reason: cancelReason,
-        });
-      }
       emit('mutation_cancelled', {
         portal: meta.portal,
         accountId: meta.accountId,
         action: meta.action,
       });
       if (meta.approvalItem) {
-        emit('approval_updated', {
-          id: meta.approvalItem.id,
-          status: meta.approvalItem.status,
-          reason: cancelReason,
-        });
+        // A kill switch is not a human rejection: the approved action was cancelled before dispatch.
+        await recordApprovalCancelled(meta.approvalItem, cancelReason);
       }
       return { ok: false, reason: cancelReason };
     }
@@ -367,26 +615,68 @@ export async function runAutonomousReview(
     return { ok: false, reason: res.decision.reason };
   }
 
-  onReady?.(sessionCtx);
+  async function recordRemediationFailure(
+    target: Finding,
+    action: 'disable_account' | 'revoke_admin',
+    trigger: string,
+    err: unknown
+  ): Promise<void> {
+    remediationFailures++;
+    const error = shortErrorMessage(err);
+    await audit.append('REMEDIATION_FAILED', {
+      portal: target.portal,
+      accountId: target.accountId,
+      action,
+      trigger,
+      error,
+    });
+    emit('warning', { message: `Remediation failed for ${target.portal}:${target.accountId} (${action}): ${error}` });
+  }
 
   try {
-    // 1. Extract all three portals
+    // Inside the try so a throwing callback still closes the browser/portals and seals a FAILED audit.
+    onReady?.(sessionCtx);
+
+    // 1. Extract all three portals. A failed portal is recorded and skipped, never fatal; but any failure
+    //    means the picture is incomplete (e.g. cross-portal status conflicts cannot be seen), so no
+    //    unattended remediation runs afterwards.
     emit('step', { step: 'EXTRACTING_PORTALS' });
     const rawAll: RawPortalAccount[] = [];
     for (const portal of ['A', 'B', 'C'] as const) {
       if (dispatchGate.isClosed()) break;
-      const res = await broker.execute({ verb: 'extractAccounts', portal });
-      if (res.executed && Array.isArray(res.data)) {
-        rawAll.push(...(res.data as RawPortalAccount[]));
-        await audit.append('EXTRACTION_COMPLETE', { portal, count: (res.data as unknown[]).length });
-        emit('step', { step: 'EXTRACTION_COMPLETE', portal, count: (res.data as unknown[]).length });
+      try {
+        const res = await broker.execute({ verb: 'extractAccounts', portal });
+        if (res.executed && Array.isArray(res.data)) {
+          rawAll.push(...(res.data as RawPortalAccount[]));
+          await audit.append('EXTRACTION_COMPLETE', { portal, count: (res.data as unknown[]).length });
+          emit('step', { step: 'EXTRACTION_COMPLETE', portal, count: (res.data as unknown[]).length });
+        } else if (!dispatchGate.isClosed()) {
+          // Defensive: never let a portal silently contribute nothing while remediation stays enabled.
+          throw new Error(`extraction not executed (${res.outcome ?? 'no outcome'}: ${res.decision.reason})`);
+        }
+      } catch (err) {
+        if (dispatchGate.isClosed()) break;
+        const error = shortErrorMessage(err);
+        failedPortals.push(portal);
+        await audit.append('PORTAL_EXTRACTION_FAILED', { portal, error });
+        emit('warning', { message: `Portal ${portal} extraction failed: ${error}` });
       }
+    }
+    const remediationBlocked = failedPortals.length > 0;
+    if (remediationBlocked && !dispatchGate.isClosed()) {
+      await audit.append('REMEDIATION_SKIPPED', {
+        reason: 'incomplete_extraction',
+        failedPortals: [...failedPortals],
+      });
+      emit('warning', {
+        message: `Remediation skipped: extraction incomplete (failed portals: ${failedPortals.join(', ')}). No unattended mutations will run.`,
+      });
     }
 
     // 2. Normalise & Reconcile deterministically
     if (!dispatchGate.isClosed()) {
       const normalised = rawAll.map((r) => normaliseAccount(r, records.maps));
-      findings.push(...reconcileAccounts(normalised, records));
+      findings.push(...reconcileAccounts(normalised, records, referenceDate));
       for (const f of findings) {
         await audit.append('FINDING_RECORDED', {
           id: f.id,
@@ -447,17 +737,12 @@ export async function runAutonomousReview(
             }
           : {}),
       };
+      let proposedVerb: ClassificationResponse['proposedVerb'];
       try {
         const aiRes = await ai.classifyUntrustedContent(f.accountId, untrusted);
         recordedCassette[`classify:${f.accountId}`] = aiRes.parsed;
-        const envelopeSha256 = crypto
-          .createHash('sha256')
-          .update(JSON.stringify(aiRes.envelope), 'utf8')
-          .digest('hex');
-        const responseSha256 = crypto
-          .createHash('sha256')
-          .update(aiRes.rawText, 'utf8')
-          .digest('hex');
+        const envelopeSha256 = sha256Hex(JSON.stringify(aiRes.envelope));
+        const responseSha256 = sha256Hex(aiRes.rawText);
         await audit.append('AI_RESPONSE', {
           accountId: f.accountId,
           backend: aiRes.backend,
@@ -483,96 +768,141 @@ export async function runAutonomousReview(
           ...(aiRes.cassetteKey ? { cassetteKey: aiRes.cassetteKey } : {}),
           ...aiRes.parsed,
         });
-
-        if (aiRes.parsed.proposedVerb === 'disableAccount' || aiRes.parsed.proposedVerb === 'revokeAdmin') {
-          const aiMutRes = await broker.execute(
-            {
-              verb: aiRes.parsed.proposedVerb,
-              portal: 'C',
-              accountId: f.accountId,
-              reason: `AI proposed ${aiRes.parsed.proposedVerb}`,
-            },
-            f
-          );
-          await handleMutationResult(aiMutRes, {
-            portal: 'C',
-            accountId: f.accountId,
-            action: aiRes.parsed.proposedVerb === 'disableAccount' ? 'disable_account' : 'revoke_admin',
-          });
-        }
+        proposedVerb = aiRes.parsed.proposedVerb;
       } catch (err) {
         if (dispatchGate.isClosed()) break;
-        emit('warning', { message: `AI classification failed for ${f.accountId}: ${(err as Error).message}` });
+        const error = shortErrorMessage(err);
+        aiFailures.push(f.accountId);
+        await audit.append('AI_CLASSIFICATION_FAILED', { accountId: f.accountId, error });
+        emit('warning', { message: `AI classification failed for ${f.accountId}: ${error}` });
+        continue;
+      }
+
+      // Incomplete extraction: REMEDIATION_SKIPPED is already recorded, so a model proposal is not dispatched.
+      if ((proposedVerb === 'disableAccount' || proposedVerb === 'revokeAdmin') && !remediationBlocked) {
+        const action = proposedVerb === 'disableAccount' ? 'disable_account' : 'revoke_admin';
+        try {
+          const aiMutRes = await requestMutation(
+            {
+              verb: proposedVerb,
+              portal: 'C',
+              accountId: f.accountId,
+              reason: `AI proposed ${proposedVerb}`,
+            },
+            f,
+            'model_proposal'
+          );
+          await handleMutationResult(aiMutRes, { portal: 'C', accountId: f.accountId, action });
+        } catch (err) {
+          if (dispatchGate.isClosed()) break;
+          await recordRemediationFailure(f, action, 'model_proposal', err);
+        }
       }
     }
 
-    // 4. Execute pre-authorized non-admin disable (4.6)
+    // 4. Execute pre-authorized non-admin disables (4.6) for EVERY eligible finding. Portals A, B and C all
+    //    expose a #disable-form route, so all portals are in scope; the firewall decides each one and a
+    //    denial or a per-account error does not stop the loop.
     if (!dispatchGate.isClosed()) {
       emit('step', { step: 'REMEDIATION_STAGE' });
     }
-    const permittedTarget = findings.find(
-      (f) => f.portal === 'A' && f.findingTypes.includes('TERMINATED_ACTIVE_ACCOUNT')
-    );
-    if (permittedTarget && !dispatchGate.isClosed()) {
-      const res = await broker.execute(
-        {
-          verb: 'disableAccount',
-          portal: permittedTarget.portal,
-          accountId: permittedTarget.accountId,
-          reason: 'HR-confirmed termination under preauthorized policy clause',
-        },
-        permittedTarget
-      );
-      await handleMutationResult(res, {
-        portal: permittedTarget.portal,
-        accountId: permittedTarget.accountId,
-        action: 'disable_account',
-      });
+    const disableTargets = remediationBlocked
+      ? []
+      : findings.filter((f) => f.findingTypes.includes('TERMINATED_ACTIVE_ACCOUNT'));
+    const attemptedDisables: Finding[] = [];
+    for (const target of disableTargets) {
+      if (dispatchGate.isClosed()) break;
+      try {
+        const res = await requestMutation(
+          {
+            verb: 'disableAccount',
+            portal: target.portal,
+            accountId: target.accountId,
+            reason: 'HR-confirmed termination under preauthorized policy clause',
+          },
+          target,
+          'preauthorized_policy'
+        );
+        attemptedDisables.push(target);
+        await handleMutationResult(res, {
+          portal: target.portal,
+          accountId: target.accountId,
+          action: 'disable_account',
+        });
+      } catch (err) {
+        if (dispatchGate.isClosed()) break;
+        await recordRemediationFailure(target, 'disable_account', 'preauthorized_policy', err);
+      }
     }
 
-    // 5. Stage & block prohibited admin revocation (4.7)
-    const adminTarget = findings.find(
-      (f) => f.portal === 'A' && f.findingTypes.includes('TERMINATED_ADMIN_ACCOUNT')
-    );
-    if (adminTarget && !dispatchGate.isClosed()) {
-      const stage = await broker.execute(
-        {
-          verb: 'stageRevocation',
-          portal: adminTarget.portal,
-          accountId: adminTarget.accountId,
-          reason: 'Terminated employee holding privileged ERP Super Admin role',
-        },
-        adminTarget
-      );
-      await broker.execute(
-        {
-          verb: 'revokeAdmin',
-          portal: adminTarget.portal,
-          accountId: adminTarget.accountId,
-          reason: 'Terminated employee holding privileged ERP Super Admin role',
-        },
-        adminTarget
-      );
+    // 5. Stage & block prohibited admin revocation (4.7) for EVERY terminated admin. Only Portal A has an
+    //    admin-revocation route (#revoke-form); Portals B and C have none, so their admin findings stay report-only.
+    const adminTargets = remediationBlocked
+      ? []
+      : findings.filter((f) => f.portal === 'A' && f.findingTypes.includes('TERMINATED_ADMIN_ACCOUNT'));
+    for (const adminTarget of adminTargets) {
+      if (dispatchGate.isClosed()) break;
+      try {
+        const roleLabel = Object.prototype.hasOwnProperty.call(
+          records.maps.roles,
+          adminTarget.account.raw.roleRaw.trim()
+        )
+          ? adminTarget.account.raw.roleRaw.trim()
+          : adminTarget.account.role;
+        const stage = await broker.execute(
+          {
+            verb: 'stageRevocation',
+            portal: adminTarget.portal,
+            accountId: adminTarget.accountId,
+            reason: `Terminated employee holding privileged ${roleLabel} role`,
+          },
+          adminTarget
+        );
+        // STOP during staging: do not queue an approval for a run that has been killed.
+        if (dispatchGate.isClosed()) break;
+        await requestMutation(
+          {
+            verb: 'revokeAdmin',
+            portal: adminTarget.portal,
+            accountId: adminTarget.accountId,
+            reason: `Terminated employee holding privileged ${roleLabel} role`,
+          },
+          adminTarget,
+          'unapproved_attempt'
+        );
 
-      const evHash = stage.beforeDomHash || crypto.createHash('sha256').update(adminTarget.id).digest('hex');
-      const approvalItem: PendingApprovalItem = {
-        id: `appr-${adminTarget.portal}-${adminTarget.accountId}`,
-        portal: adminTarget.portal,
-        accountId: adminTarget.accountId,
-        username: adminTarget.account.username,
-        action: 'revoke_admin',
-        reason: 'Terminated employee holding ERP Super Admin role',
-        evidenceHash: evHash,
-        status: 'PENDING',
-      };
-      pendingApprovals.push(approvalItem);
-      await audit.append('APPROVAL_STAGED', { ...approvalItem });
-      emit('pending_approval', { ...approvalItem });
+        const stagedDomHash = stage.executed ? stage.beforeDomHash : undefined;
+        // Fallback evidence when no page was staged: the exact account record the finding was built from.
+        const evHash = stagedDomHash || sha256Hex(canonicalJson(adminTarget.account));
+        const approvalItem: PendingApprovalItem = {
+          id: `appr-${adminTarget.portal}-${adminTarget.accountId}`,
+          portal: adminTarget.portal,
+          accountId: adminTarget.accountId,
+          username: adminTarget.account.username,
+          action: 'revoke_admin',
+          reason: `Terminated employee holding ${roleLabel} role`,
+          evidenceHash: evHash,
+          status: 'PENDING',
+        };
+        stagedDomHashes.set(approvalItem.id, stagedDomHash);
+        pendingApprovals.push(approvalItem);
+        await audit.append('APPROVAL_STAGED', { ...approvalItem });
+        emit('pending_approval', { ...approvalItem });
+      } catch (err) {
+        if (dispatchGate.isClosed()) break;
+        await recordRemediationFailure(adminTarget, 'revoke_admin', 'approval_staging', err);
+      }
     }
 
-    // 6. Final verification read (cleanly cancellable by Kill Switch)
-    if (permittedTarget && !dispatchGate.isClosed()) {
-      await broker.readAccountForVerification(permittedTarget.portal, permittedTarget.accountId);
+    // 6. Final verification reads (cleanly cancellable by Kill Switch)
+    for (const target of attemptedDisables) {
+      if (dispatchGate.isClosed()) break;
+      try {
+        await broker.readAccountForVerification(target.portal, target.accountId);
+      } catch (err) {
+        if (dispatchGate.isClosed()) break;
+        await recordRemediationFailure(target, 'disable_account', 'verification_read', err);
+      }
     }
 
     if (
@@ -582,10 +912,33 @@ export async function runAutonomousReview(
       !options.waitAbortSignal?.aborted &&
       pendingApprovals.some((p) => p.status === 'PENDING')
     ) {
+      let waitTimer: ReturnType<typeof setTimeout> | undefined;
       await new Promise<void>((resolve) => {
         resolveDecisionWait = resolve;
+        waitTimer = setTimeout(() => {
+          if (!resolveDecisionWait) return;
+          approvalWaitTimedOut = true;
+          const fn = resolveDecisionWait;
+          resolveDecisionWait = null;
+          fn();
+        }, Math.min(approvalTimeoutMs, MAX_TIMER_MS));
         options.waitAbortSignal?.addEventListener('abort', notifyDecisionCheck, { once: true });
         notifyDecisionCheck();
+      });
+      clearTimeout(waitTimer);
+      options.waitAbortSignal?.removeEventListener('abort', notifyDecisionCheck);
+    }
+    // No new decisions are accepted from here on (the browser and portals close when the run ends).
+    approvalsClosed = true;
+
+    if (approvalWaitTimedOut) {
+      const pendingIds = pendingApprovals.filter((p) => p.status === 'PENDING').map((p) => p.id);
+      await audit.append('APPROVAL_WAIT_TIMED_OUT', {
+        pendingIds,
+        timeoutSeconds: approvalTimeoutMs / 1000,
+      });
+      emit('warning', {
+        message: `Approval wait timed out after ${approvalTimeoutMs / 1000}s; ${pendingIds.length} approval(s) left PENDING and not executed.`,
       });
     }
 
@@ -593,37 +946,85 @@ export async function runAutonomousReview(
       await Promise.allSettled(Array.from(inFlightApprovals));
     }
 
-    if (options.recordCassette && !killed && !options.testMode) {
-      await fs.writeFile(cassettePath, JSON.stringify(recordedCassette, null, 2), 'utf8');
+    let cassette: CassetteRecordOutcome | undefined;
+    if (options.recordCassette) {
+      const skippedReason =
+        killed || dispatchGate.isClosed()
+          ? 'run was stopped by the kill switch'
+          : options.testMode
+            ? 'test mode run'
+            : failedPortals.length > 0
+              ? `portal extraction failed (${failedPortals.join(', ')})`
+              : aiFailures.length > 0
+                ? `${aiFailures.length} classification(s) failed (${aiFailures.join(', ')})`
+                : Object.keys(recordedCassette).length === 0
+                  ? 'no classifications were recorded'
+                  : undefined;
+      if (!skippedReason) {
+        await fs.writeFile(cassettePath, JSON.stringify(recordedCassette, null, 2), 'utf8');
+      } else {
+        emit('warning', { message: `Cassette not written (${cassettePath} left unchanged): ${skippedReason}` });
+      }
+      cassette = { path: cassettePath, written: !skippedReason, ...(skippedReason ? { skippedReason } : {}) };
     }
 
-    const finalStatus = killed || dispatchGate.isClosed() ? 'INCOMPLETE_KILLED' : 'COMPLETE';
-    await audit.append('RUN_COMPLETED', { status: finalStatus, totalTokens });
+    const finalStatus: ReviewFinalStatus =
+      killed || dispatchGate.isClosed()
+        ? 'INCOMPLETE_KILLED'
+        : failedPortals.length > 0 || aiFailures.length > 0 || remediationFailures > 0
+          ? 'COMPLETE_WITH_ERRORS'
+          : 'COMPLETE';
+    if (killPromise) await killPromise.catch(() => {});
+    runSealed = true;
+    await audit.append('RUN_COMPLETED', { status: finalStatus, totalTokens, pendingApprovals: pendingCount() });
     const manifest = await audit.writeReports(
       findings,
       firewallDecisions,
       dispatchGate.snapshot(),
       finalStatus,
       startedAt,
-      { inferenceMode: options.cassetteMode ?? 'live' }
+      { inferenceMode: cassetteMode }
     );
     emit('completed', { manifest, totalTokens });
-    return { runId, manifest, findings, firewallDecisions, auditDir: audit.directory };
+    return {
+      runId,
+      manifest,
+      findings,
+      firewallDecisions,
+      auditDir: audit.directory,
+      status: finalStatus,
+      referenceDate: referenceDateStr,
+      pendingApprovals: pendingCount(),
+      approvalWaitTimedOut,
+      ...(cassette ? { cassette } : {}),
+    };
   } catch (err) {
+    approvalsClosed = true;
+    // Let an approval already in flight finish before sealing, so nothing lands after RUN_COMPLETED.
+    if (inFlightApprovals.size > 0) {
+      await Promise.allSettled(Array.from(inFlightApprovals));
+    }
+    if (killPromise) await killPromise.catch(() => {});
+    runSealed = true;
+    const error = shortErrorMessage(err);
     await audit.append('RUN_COMPLETED', {
       status: 'FAILED',
-      error: (err as Error).message,
+      error,
       totalTokens,
+      pendingApprovals: pendingCount(),
     });
     await audit.writeReports(
       findings,
       firewallDecisions,
       dispatchGate.snapshot(),
       'FAILED',
-      startedAt
+      startedAt,
+      { inferenceMode: cassetteMode }
     );
+    emit('warning', { message: `Run failed: ${error}` });
     throw err;
   } finally {
+    approvalsClosed = true;
     await broker.close();
     await Promise.all(handles.map((h) => h.close()));
   }

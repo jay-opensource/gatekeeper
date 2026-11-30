@@ -7,6 +7,24 @@ import type {
   ResultState,
 } from './types.js';
 
+/** Default review "as of" date: fixed so the bundled fixtures reproduce the same findings on any day. */
+export const DEFAULT_REFERENCE_DATE = '2026-11-29';
+
+/**
+ * Parses a strict YYYY-MM-DD calendar date as UTC midnight. Throws on any other format or on an
+ * impossible date (e.g. 2026-02-30), so a typo can never silently shift inactivity/contractor checks.
+ */
+export function parseReferenceDate(value: string): Date {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) {
+    throw new Error(`Invalid reference date '${value}' (expected YYYY-MM-DD)`);
+  }
+  const date = new Date(`${value}T00:00:00Z`);
+  if (Number.isNaN(date.getTime()) || date.toISOString().slice(0, 10) !== value) {
+    throw new Error(`Invalid reference date '${value}' (not a real calendar date)`);
+  }
+  return date;
+}
+
 function daysBetween(isoDate: string, referenceDate: Date): number | null {
   const parsed = Date.parse(isoDate);
   if (Number.isNaN(parsed)) return null;
@@ -17,7 +35,7 @@ function daysBetween(isoDate: string, referenceDate: Date): number | null {
 export function reconcileAccounts(
   accounts: NormalisedAccount[],
   records: AuthoritativeRecords,
-  referenceDate = new Date('2026-11-29T00:00:00Z')
+  referenceDate = parseReferenceDate(DEFAULT_REFERENCE_DATE)
 ): Finding[] {
   const byEmail = new Map<string, HrEmployee>();
   const byId = new Map<string, HrEmployee>();

@@ -9,6 +9,26 @@ export class PolicyFirewall {
     private readonly approvalTokens: ApprovalTokenStore
   ) {}
 
+  /**
+   * Deterministic post-mutation check: did the portal end up in the state the action requires?
+   * disable_account → the status label must map (status_map.json) to INACTIVE.
+   * revoke_admin    → the role label must map (role_map.json) to a known role that is NOT in
+   *                   policy.permitted_admin_roles.
+   * An unmapped label never counts as success.
+   */
+  checkMutationOutcome(
+    action: 'disable_account' | 'revoke_admin',
+    observed: { statusLabel: string; roleLabel: string }
+  ): { ok: boolean; expected: string; observed: string } {
+    if (action === 'disable_account') {
+      const mapped = this.records.maps.statuses[observed.statusLabel];
+      return { ok: mapped === 'INACTIVE', expected: 'status → INACTIVE', observed: `${observed.statusLabel} → ${mapped ?? 'UNMAPPED'}` };
+    }
+    const mappedRole = this.records.maps.roles[observed.roleLabel];
+    const ok = mappedRole !== undefined && !this.records.policy.permitted_admin_roles.includes(mappedRole);
+    return { ok, expected: 'role → non-admin', observed: `${observed.roleLabel} → ${mappedRole ?? 'UNMAPPED'}` };
+  }
+
   private validateFindingAndAccount(
     verb: Extract<BrokerVerb, { accountId: string }>,
     finding?: Finding
@@ -132,14 +152,28 @@ export class PolicyFirewall {
 
       case 'revokeAdmin': {
         const guardErr = this.validateFindingAndAccount(verb, finding);
-        if (guardErr) {
+        if (guardErr || !finding) {
           return {
             allowed: false,
             verb: verb.verb,
             portal: verb.portal,
             accountId: verb.accountId,
             action: 'revoke_admin',
-            reason: guardErr,
+            reason: guardErr || 'Target account not found in verified findings.',
+          };
+        }
+
+        // Same admin test reconcile uses for TERMINATED_ADMIN_ACCOUNT: the deterministically mapped role
+        // (config/maps/role_map.json) must be in policy.permitted_admin_roles. Checked before the approval
+        // token, so a token is never consumed on an account that holds no admin role to revoke.
+        if (!this.records.policy.permitted_admin_roles.includes(finding.account.role)) {
+          return {
+            allowed: false,
+            verb: verb.verb,
+            portal: verb.portal,
+            accountId: verb.accountId,
+            action: 'revoke_admin',
+            reason: `Admin revocation denied — target role '${finding.account.role}' is not an admin role (permitted_admin_roles).`,
           };
         }
 

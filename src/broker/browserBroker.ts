@@ -19,7 +19,10 @@ import { SAFE_ACCOUNT_ID_RE, type PolicyFirewall } from '../security/firewall.js
 export interface BrokerResult<T = unknown> {
   decision: FirewallDecision;
   executed: boolean;
-  outcome?: 'VERIFIED' | 'CANCELLED' | 'OUTCOME_UNKNOWN' | 'DENIED';
+  outcome?: 'VERIFIED' | 'VERIFICATION_FAILED' | 'CANCELLED' | 'OUTCOME_UNKNOWN' | 'DENIED';
+  /** Set when outcome is VERIFIED or VERIFICATION_FAILED: what the action required vs what the portal showed. */
+  verificationExpected?: string;
+  verificationObserved?: string;
   data?: T;
   beforeScreenshot?: string;
   afterScreenshot?: string;
@@ -63,6 +66,11 @@ export class BrowserActionBroker {
       headless: this.options.headless ?? true,
       // Layer 6: Resolver-level hostname denial (defense in depth alongside route interception)
       args: ['--host-resolver-rules=MAP * ~NOTFOUND,EXCLUDE localhost'],
+      // Playwright's default SIGINT/SIGTERM handlers close every browser and call process.exit(130),
+      // racing the CLI's kill-switch path and able to exit before the audit is sealed. The CLI owns these
+      // signals; Playwright's 'exit' handler still kills the browser on a forced exit.
+      handleSIGINT: false,
+      handleSIGTERM: false,
     });
   }
 
@@ -146,7 +154,12 @@ export class BrowserActionBroker {
 
     const safeName = name.replace(/[^a-zA-Z0-9_-]/g, '_');
     await fs.mkdir(this.options.evidenceDir, { recursive: true });
-    const screenshotPath = path.join(this.options.evidenceDir, `${safeName}.png`);
+    // Never overwrite earlier evidence (e.g. an approval-time re-stage of the same account): first capture
+    // keeps the plain name, later ones get -2, -3, ...
+    let screenshotPath = path.join(this.options.evidenceDir, `${safeName}.png`);
+    for (let n = 2; await fs.access(screenshotPath).then(() => true, () => false); n++) {
+      screenshotPath = path.join(this.options.evidenceDir, `${safeName}-${n}.png`);
+    }
     await page.screenshot({ path: screenshotPath, fullPage: true });
     return { screenshotPath, domHash };
   }
@@ -194,9 +207,12 @@ export class BrowserActionBroker {
               onTimeoutRecovered: this.options.onTimeoutRecovered,
             });
           } else if (verb.portal === 'B') {
-            accounts = await extractPortalB(page);
+            accounts = await extractPortalB(page, { onTimeoutRecovered: this.options.onTimeoutRecovered });
           } else {
-            accounts = await extractPortalC(page, { testMode: this.options.testMode });
+            accounts = await extractPortalC(page, {
+              testMode: this.options.testMode,
+              onTimeoutRecovered: this.options.onTimeoutRecovered,
+            });
           }
           this.dispatchGate.complete(op.id);
           return { decision, executed: true, data: accounts };
@@ -290,20 +306,30 @@ export class BrowserActionBroker {
           page.locator(`${formId} button[type="submit"]`).click(),
         ]);
 
-        // Re-read portal state to verify mutation
-        const verifiedState = ((await page.locator('[data-field="status"]').textContent()) ?? '').trim();
+        // Re-read portal state and check it deterministically against what the action requires
+        // (disable → status maps to INACTIVE; revoke → role maps to a non-admin role).
+        const statusLabel = ((await page.locator('[data-field="status"]').textContent()) ?? '').trim();
+        const roleLabel = ((await page.locator('[data-field="role"]').textContent()) ?? '').trim();
+        const check = this.firewall.checkMutationOutcome(action, { statusLabel, roleLabel });
+        const verifiedState = action === 'disable_account' ? statusLabel : roleLabel;
         const after = await this.captureSnapshot(page, `after-${verb.portal}-${verb.accountId}`);
-        this.dispatchGate.markVerified(op.id);
+        if (check.ok) {
+          this.dispatchGate.markVerified(op.id);
+        } else {
+          this.dispatchGate.complete(op.id);
+        }
 
         return {
           decision,
           executed: true,
-          outcome: 'VERIFIED' as const,
+          outcome: check.ok ? ('VERIFIED' as const) : ('VERIFICATION_FAILED' as const),
           beforeScreenshot: before.screenshotPath,
           afterScreenshot: after.screenshotPath,
           beforeDomHash: before.domHash,
           afterDomHash: after.domHash,
           verifiedState,
+          verificationExpected: check.expected,
+          verificationObserved: check.observed,
         };
       } catch (err) {
         this.dispatchGate.fail(op.id);

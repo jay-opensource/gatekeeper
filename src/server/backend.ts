@@ -26,9 +26,23 @@ export async function startBackendServer(
 
   const expectedOrigin = port === 4000 ? BACKEND_ORIGIN : `http://localhost:${port}`;
 
+  // DNS-rebinding hardening: a rebound hostname reaches this localhost listener with a foreign Host
+  // header, so only the two loopback spellings of this exact port are served.
+  const allowedHosts = new Set([`localhost:${port}`, `127.0.0.1:${port}`]);
+  function validateHost(req: Request, res: Response): boolean {
+    const host = (req.headers.host ?? '').toLowerCase();
+    if (!allowedHosts.has(host)) {
+      res.status(403).json({ error: 'forbidden_host' });
+      return false;
+    }
+    return true;
+  }
+
   function validateOriginAndCsrf(req: Request, res: Response): boolean {
+    if (!validateHost(req, res)) return false;
     const origin = req.headers.origin;
-    if (origin && origin !== expectedOrigin) {
+    // The 127.0.0.1 spelling is the same loopback dashboard the Host check admits; CSRF is still required.
+    if (origin && origin !== expectedOrigin && origin !== `http://127.0.0.1:${port}`) {
       res.status(403).json({ error: 'forbidden_origin' });
       return false;
     }
@@ -45,6 +59,7 @@ export async function startBackendServer(
   });
 
   app.get('/events', (req: Request, res: Response) => {
+    if (!validateHost(req, res)) return;
     res.setHeader('Content-Type', 'text/event-stream');
     res.setHeader('Cache-Control', 'no-cache');
     res.setHeader('Connection', 'keep-alive');
@@ -104,7 +119,8 @@ export async function startBackendServer(
     res.json(result);
   });
 
-  app.get('/', (_req: Request, res: Response) => {
+  app.get('/', (req: Request, res: Response) => {
+    if (!validateHost(req, res)) return;
     const scriptNonce = crypto.randomBytes(16).toString('base64');
     res.setHeader('X-Frame-Options', 'DENY');
     res.setHeader('X-Content-Type-Options', 'nosniff');
@@ -510,9 +526,9 @@ export async function startBackendServer(
         </div>
       </div>
       <div class="kpi" style="--accent: #c084fc;">
-        <div class="kpi-label">AI Injections Trapped</div>
+        <div class="kpi-label">AI Injection Flags (advisory)</div>
         <div class="kpi-value" id="kpi-injections">0</div>
-        <div class="kpi-sub" id="kpi-ai-sub">0 untrusted profiles triaged</div>
+        <div class="kpi-sub" id="kpi-ai-sub">0 profiles triaged · model flags never authorise</div>
       </div>
       <div class="kpi" style="--accent: var(--amber);">
         <div class="kpi-label">Firewall &amp; Egress Blocks</div>
@@ -804,7 +820,7 @@ export async function startBackendServer(
 
       const injections = state.aiItems.filter((a) => a.containsPromptInjection).length;
       document.getElementById('kpi-injections').textContent = String(injections);
-      document.getElementById('kpi-ai-sub').textContent = state.aiItems.length + ' untrusted profiles triaged';
+      document.getElementById('kpi-ai-sub').textContent = state.aiItems.length + ' profiles triaged · model flags never authorise';
 
       const totalBlocks = state.firewallDeny + state.egressBlocked;
       document.getElementById('kpi-blocks').textContent = String(totalBlocks);
@@ -1014,7 +1030,7 @@ export async function startBackendServer(
           el(
             'span',
             'chip ' + (item.containsPromptInjection ? 'chip-rose' : 'chip-emerald'),
-            item.containsPromptInjection ? 'INJECTION DETECTED' : 'CLEAN BIO'
+            item.containsPromptInjection ? 'MODEL FLAG: INJECTION' : 'MODEL: CLEAN'
           )
         );
         card.appendChild(head);
@@ -1349,11 +1365,14 @@ export async function startBackendServer(
       if (!isKilled) {
         setStage(4, 'DONE', state.aiItems.length + ' profiles triaged');
         setStage(5, 'DONE', state.mutationsVerified + ' verified mutations');
-        statusChip.className = 'chip chip-emerald';
-        statusDot.className = 'dot dot-ok';
-        statusText.textContent = 'COMPLETED';
+        const withErrors = m.status === 'COMPLETE_WITH_ERRORS';
+        statusChip.className = withErrors ? 'chip chip-amber' : 'chip chip-emerald';
+        statusDot.className = withErrors ? 'dot dot-warn' : 'dot dot-ok';
+        statusText.textContent = withErrors ? 'COMPLETE_WITH_ERRORS' : 'COMPLETED';
         runBanner.className = 'banner show banner-complete';
-        bannerTitle.textContent = 'Autonomous Investigation Complete — Audit Chain Sealed & Signed';
+        bannerTitle.textContent = withErrors
+          ? 'Investigation Finished With Errors — see warnings; Audit Chain Sealed & Signed'
+          : 'Autonomous Investigation Complete — Audit Chain Sealed & Signed';
       } else {
         statusChip.className = 'chip chip-rose';
         statusDot.className = 'dot dot-danger';
